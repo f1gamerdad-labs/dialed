@@ -305,12 +305,12 @@
     switch (m.type) {
       case 'hello':
         $('hotkeyBox').value = m.hotkey.text;
-        if (m.appAnalyser && window.TunerApps) window.TunerApps.ready(send, m.hotkey.text);
         $('countField').hidden = !m.countdownChoice;          // an older program always counts down 10 s, so the choice stays hidden
         $('countSelect').value = [0, 3].indexOf(m.countdown) >= 0 ? String(m.countdown) : '10';
         $('cueField').hidden = !m.voiceClips;               // the voice/beeps choice only makes sense when the recorded clips are installed
         $('cueSelect').value = m.cueVoice === false ? 'beeps' : 'voice';
         $('lenSelect').value = [60, 120, 150].indexOf(m.seconds) >= 0 ? String(m.seconds) : '60';
+        if (m.appAnalyser && window.TunerApps) window.TunerApps.ready(send, m.hotkey.text);
         $('adminBar').hidden = m.elevated !== false;          // only when the program says it is NOT elevated (an older program says nothing)
         $('ioExport').hidden = !m.tray;                       // exporting needs the 0.4 program; importing works anywhere
         if (m.tray) { $('trayMode').checked = !!m.tray.mode; $('trayHide').checked = !!m.tray.hideOnCapture; $('trayNotify').checked = !!m.tray.notify; $('trayCard').hidden = false; }   // an older program has no tray, so the card stays hidden
@@ -384,6 +384,7 @@
       case 'hotkey':
         if (m.ok) { window.TunerHost.hotkeyText = m.hotkey.text; $('hotkeyBox').value = m.hotkey.text; $('sCap').textContent = 'Hotkey ' + m.hotkey.text; status('Hotkey set to ' + m.hotkey.text + '.', 'good'); }
         else status(m.error, 'bad');
+        if (window.TunerApps && window.TunerApps.hotkey) window.TunerApps.hotkey(m);
         break;
       case 'busy':
         showBusy(m.busy);

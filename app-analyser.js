@@ -114,6 +114,29 @@
       (note ? '<p class="aa-msg is-' + note.kind + '" role="status">' + esc(note.text) + '</p>' : '') +
       more('add', 'My program is not listed', add) + more('looked', 'Which programs does Dialed look for?', looked) + '</div>';
   }
+  // ---------- capture settings ----------
+  // The same settings as on Graphics setup. Each control here sets the one there and lets it do the saving.
+  var SETTINGS = [['lenSelect', 'Capture length'], ['countSelect', 'Countdown', 'countField'], ['cueSelect', 'Countdown sound', 'cueField']];
+  var keyNote = null;   // what happened to the last hotkey the player tried
+  function settingsCard() {
+    var taken = test && (test.closed || []).length > 0;   // every capture in one test has to be the same length
+    var fields = SETTINGS.map(function (f) {
+      var from = $(f[0]);
+      if (!from || (f[2] && $(f[2]).hidden)) return '';   // an older program, or no voice clips
+      var locked = f[0] === 'lenSelect' && taken;
+      return '<div class="field"><label for="aa-' + f[0] + '">' + f[1] + '</label><select id="aa-' + f[0] + '" data-set="' + f[0] + '"' + (locked ? ' disabled' : '') + '>' +
+        Array.prototype.map.call(from.options, function (o) { return '<option value="' + esc(o.value) + '"' + (o.value === from.value ? ' selected' : '') + '>' + esc(o.textContent) + '</option>'; }).join('') + '</select></div>';
+    }).join('');
+    return '<div class="card"><p class="eyebrow">Capture settings</p><div class="row">' +
+      '<div class="field"><label for="aa-hotkey">Capture hotkey</label><input id="aa-hotkey" data-set="hotkeyBox" readonly value="' + esc(hotkey) + '" placeholder="Click, then press keys"></div>' + fields + '</div>' +
+      (keyNote ? '<p class="aa-msg is-' + keyNote.kind + '" role="status">' + esc(keyNote.text) + '</p>' : '') +
+      '<p class="hint">Click the hotkey box and press new keys to change it. These are the same settings as on Graphics setup.' +
+      (taken ? ' The capture length is locked until this test ends, so every capture matches.' : '') + '</p></div>';
+  }
+  // true while the player has one of those controls open, so a background redraw does not snatch it away
+  function editing() { var a = document.activeElement; return !!(a && a.getAttribute && a.getAttribute('data-set')); }
+  function minutes() { return { 60: 10, 120: 15, 150: 20 }[length()] || 10; }
+
   function chooseCard() {
     var c = choices();
     if (!c.length) return '<div class="card"><p class="eyebrow">What do you want to test?</p><p class="aa-do">Open the overlay or app you want to test.</p>' +
@@ -126,7 +149,7 @@
       }).join('') + '</div>' +
       '<div class="aa-need"><p><b>You will need</b></p><ul class="notes"><li><b>' + esc(sim.name) + '</b> (to test another sim, pick it on the left)</li>' +
       '<li>A <b>live single-player race against AI</b> that you can restart. Not a replay: some programs do nothing during one.</li>' +
-      '<li><b>4 captures of ' + length() + ' seconds</b>, about 10 minutes in all</li></ul></div>' +
+      '<li><b>4 captures of ' + length() + ' seconds</b>, about ' + minutes() + ' minutes in all</li></ul></div>' +
       '<button class="btn" data-aa="start">Start cost test</button></div>';
   }
   function pastCard() {
@@ -146,7 +169,7 @@
     '<dt>No real change</dt><dd>Any difference was smaller than the normal change from one run to the next, so it would not be honest to call it a cost.</dd></dl>';
 
   function startScreen() {
-    return howItWorks() + runningCard() + chooseCard() + pastCard() + '<div class="card">' + more('words', 'What do the numbers mean?', WORDS) + '</div>';
+    return howItWorks() + runningCard() + chooseCard() + settingsCard() + pastCard() + '<div class="card">' + more('words', 'What do the numbers mean?', WORDS) + '</div>';
   }
 
   function runDots(done, current) {
@@ -184,7 +207,7 @@
       '<div class="card"><p class="eyebrow">Do this now</p><p class="aa-do">' + (open ? 'Now with ' + what + ' open' : step === 'again' ? 'Close ' + what + ' again to confirm' : 'First, with ' + what + ' closed') + '</p>' +
       '<ol class="aa-todo">' + list + '</ol>' +
       '<p class="hint">Until the test is finished, leave your other programs and graphics settings exactly as they are.' + (many ? ' All ' + test.target.length + ' programs are closed and opened together.' : '') + '</p>' +
-      '<p style="margin:14px 0 0"><button class="ghost" data-aa="stop">Stop this test</button></p></div>' +
+      '<p style="margin:14px 0 0"><button class="ghost" data-aa="stop">Stop this test</button></p></div>' + settingsCard() +
       '<div class="card">' + more('words', 'What do the numbers mean?', WORDS) + '</div>';
   }
 
@@ -347,7 +370,19 @@
       write(CUSTOM, custom); note = null; render(); scan();
     }
   });
+  $('view-apps').addEventListener('keydown', function (e) {
+    if (e.target.id !== 'aa-hotkey' || e.key === 'Tab') return;   // Tab still moves on
+    e.preventDefault();
+    $('hotkeyBox').dispatchEvent(new KeyboardEvent('keydown', { key: e.key, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey, cancelable: true }));
+  });
   $('view-apps').addEventListener('change', function (e) {
+    var set = e.target.getAttribute('data-set');
+    if (set) {
+      $(set).value = e.target.value;
+      $(set).dispatchEvent(new Event('change', { bubbles: true }));
+      e.target.blur(); render();
+      return;
+    }
     if (e.target.name !== 'aaTarget') return;
     picked = e.target.value;
     Array.prototype.forEach.call(document.querySelectorAll('.aa-pick'), function (l) { l.classList.toggle('on', l.firstChild.checked); });
@@ -359,15 +394,24 @@
   var simWas = false;
   setInterval(function () {
     scan();
+    if (editing()) return;
     var is = !!(test && simRunning(test.sim));   // the "sim is running" tick on the testing screen
     if (is !== simWas) { simWas = is; if (test && A.stepOf(test)) render(); }
   }, 4000);
-  app.onSim(function () { note = null; render(); });
+  app.onSim(function () { note = null; keyNote = null; render(); });
 
   window.TunerApps = {
     ready: function (post, key) { send = post; hotkey = key || hotkey; document.querySelector('.rail button[data-view="apps"]').hidden = false; watch(); render(); scan(); },
-    running: function (list) { var changed = list.join('|') !== running.join('|'); running = list; if (changed && (!test || A.stepOf(test))) render(); },
+    running: function (list) { if (editing()) return;   // the next scan brings it back
+      var changed = list.join('|') !== running.join('|'); running = list; if (changed && (!test || A.stepOf(test))) render(); },
     wants: wants, take: take, chip: chip,
+    // the answer to a hotkey change
+    hotkey: function (m) {
+      if (m.ok) hotkey = m.hotkey.text;
+      keyNote = visible() ? { kind: m.ok ? 'good' : 'bad', text: m.ok ? 'Hotkey set to ' + m.hotkey.text + '.' : m.error } : null;
+      if (document.activeElement && document.activeElement.id === 'aa-hotkey') document.activeElement.blur();
+      render();
+    },
     // called by the bridge as a capture counts down and records; null when it is over
     phase: function (text) {
       recording = text; if (text) note = null;
