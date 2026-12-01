@@ -506,3 +506,92 @@ input[type=checkbox]:focus-visible { outline:2px solid var(--focus); outline-off
 /* the sim logos are white artwork made for a dark background, so the sim buttons stay dark in the light theme too */
 :root[data-theme="light"] .simbtn { background:#1b1033; }
 :root[data-theme="light"] .simbtn.on { background:linear-gradient(#241543, #241543) padding-box, var(--grad) border-box; }
+
+/* ---------- App Analyser (app-analyser.js) ---------- */
+.aa-how { list-style:none; margin:0 0 16px; padding:0; display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:14px; }
+.aa-how li { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 14px; display:grid; grid-template-columns:32px 1fr; column-gap:12px; align-items:start; }
+.aa-how i { grid-row:span 2; width:32px; height:32px; border-radius:50%; background:var(--grad); color:#fff; font:400 15px/32px "Russo One"; font-style:normal; text-align:center; }
+.aa-how b { font:400 14.5px "Russo One"; } .aa-how span { color:var(--muted); font-size:13px; line-height:1.4; }
+.aa3 { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:14px; }
+.aa-col h4 { margin:0 0 8px; font:400 13px "Russo One"; letter-spacing:.06em; color:var(--muted); }
+.aa-app { display:flex; align-items:center; gap:9px; background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:8px 11px; margin-bottom:7px; font-weight:700; font-size:14px; overflow-wrap:anywhere; }
+.aa-app small { margin-left:auto; color:var(--good); font-weight:700; font-size:11.5px; white-space:nowrap; } .aa-app small.quiet { color:var(--muted); cursor:help; }
+.aa-none { margin:0; padding:8px 11px; border:1px dashed var(--line); border-radius:10px; color:var(--muted); font-size:13.5px; }
+.aa-more { margin-top:12px; } .aa-more summary { cursor:pointer; font-weight:700; font-size:13.5px; color:var(--muted); } .aa-more summary:hover { color:var(--text); }
+.aa-more > div { padding-top:10px; font-size:13.5px; } .aa-more p { margin:0 0 8px; }
+.card > .aa-more:first-child { margin-top:0; }
+.aa-chip { display:inline-flex; align-items:center; gap:6px; border:1px solid var(--line); border-radius:999px; padding:3px 6px 3px 12px; margin:0 6px 6px 0; }
+.aa-chip button { all:unset; cursor:pointer; padding:0 6px; border-radius:50%; color:var(--muted); } .aa-chip button:hover, .aa-chip button:focus-visible { background:var(--bad); color:#fff; }
+.aa-picks { display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:10px; }
+.aa-pick { position:relative; cursor:pointer; background:var(--bg); border:2px solid var(--line); border-radius:12px; padding:11px 14px 11px 42px; display:block; }
+.aa-pick input { position:absolute; left:14px; top:15px; width:17px; height:17px; accent-color:var(--pink); margin:0; }
+.aa-pick b { display:block; font-size:14.5px; overflow-wrap:anywhere; } .aa-pick span { display:block; color:var(--muted); font-size:12.5px; }
+.aa-pick.on { border-color:var(--pink); box-shadow:0 6px 18px rgba(255,45,138,.2); } .aa-pick:hover { border-color:var(--pink); }
+.aa-need { margin:16px 0; } .aa-need p { margin:0 0 4px; }
+.aa-step { background:var(--bg); border:1px solid var(--line); border-radius:12px; padding:14px; }
+.aa-step.now { border:2px solid var(--pink); } .aa-step.off { border-style:dashed; opacity:.65; }
+.aa-step b { font:400 17px "Russo One"; display:block; } .aa-step span { color:var(--muted); font-size:13px; }
+.aa-runs { display:flex; gap:7px; margin-top:12px; } .aa-runs i { flex:1; height:30px; border-radius:8px; border:1px solid var(--line); font:700 12px/28px "Lato", sans-serif; font-style:normal; text-align:center; color:var(--muted); }
+.aa-runs i.d { border-color:var(--good); color:var(--good); } .aa-runs i.c { border-color:var(--pink); color:var(--text); }
+.aa-msg { border:1px solid var(--line); border-left-width:5px; border-radius:10px; padding:11px 15px; margin:0 0 16px; background:var(--card); }
+.card .aa-msg { margin:12px 0 0; background:var(--bg); }
+.aa-msg.is-good { border-left-color:var(--good); } .aa-msg.is-bad { border-left-color:var(--warn); }
+.aa-msg.rec { border-left-color:var(--bad); font:400 22px "Russo One"; }
+.aa-do { font:400 22px/1.35 "Russo One"; margin:0 0 12px; }
+.aa-todo { list-style:none; counter-reset:t; margin:0 0 14px; padding:0; }
+.aa-todo > li { counter-increment:t; position:relative; padding:0 0 14px 46px; }
+.aa-todo > li::before { content:counter(t); position:absolute; left:0; top:0; width:30px; height:30px; box-sizing:border-box; border-radius:50%; border:2px solid var(--line); font:400 13px/26px "Russo One"; text-align:center; }
+.aa-todo > li.ok::before { content:"\2713"; border-color:var(--good); color:var(--good); }
+.aa-todo > li.no::before { border-color:var(--warn); color:var(--warn); }
+.aa-todo > li > b { display:block; font-size:16px; line-height:30px; } .aa-todo > li > span { display:block; color:var(--muted); font-size:13.5px; }
+.aa-todo kbd { font:400 13px "Russo One"; border:1px solid var(--line); border-bottom-width:3px; border-radius:7px; padding:2px 8px; background:var(--bg); white-space:nowrap; }
+.aa-checks { list-style:none; padding:0; margin:0 0 2px; } .aa-checks li { padding:1px 0; color:var(--text); } .aa-checks li::before { content:"\2713  "; color:var(--good); font-weight:900; }
+.aa-checks li.no::before { content:"\2717  "; color:var(--warn); }
+.aa-answer.is-good::before { background:var(--good); } .aa-answer.is-cost::before { background:var(--orange); } .aa-answer.is-grey::before { background:var(--dim); }
+.aa-badge { display:inline-block; font:400 11px "Russo One"; letter-spacing:.14em; text-transform:uppercase; border:1px solid currentColor; border-radius:999px; padding:3px 11px; margin-bottom:10px; }
+.aa-badge.is-good { color:var(--good); } .aa-badge.is-cost { color:var(--orange); } .aa-badge.is-grey { color:var(--muted); }
+.aa-verdict { font:400 30px/1.25 "Russo One"; margin:0 0 8px; } .aa-verdict em { font-style:normal; color:var(--orange); }
+.aa-big { font:400 22px "Russo One"; margin:0 0 8px; } .aa-big small { font:700 12px "Lato", sans-serif; color:var(--muted); text-transform:uppercase; letter-spacing:.08em; } .aa-big span { color:var(--muted); margin:0 10px; }
+.aa-warn { border:1px solid var(--warn); border-radius:10px; padding:10px 14px; margin-top:12px; font-size:14px; } .aa-warn ul { margin-top:6px; }
+.aa-actions { margin:16px 0 0; display:flex; gap:12px; align-items:center; flex-wrap:wrap; } .aa-actions .hint { margin:0; }
+.aa-cost td:first-child b { display:block; font-weight:700; } .aa-cost td:first-child span { display:block; color:var(--muted); font-size:12px; }
+.aa-cost tr.hit td { background:rgba(255,138,31,.10); }
+#view-apps tr.tested td:first-child { font-weight:700; }
+.aa-words { display:grid; grid-template-columns:max-content 1fr; gap:6px 18px; margin:0; } .aa-words dt { font-weight:700; } .aa-words dd { margin:0; color:var(--muted); }
+.aa-small { color:var(--muted); font-weight:600; }
+#view-apps td.n, #view-apps th.n { padding-left:14px; }
+#view-apps input[type=text] { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:0 12px; height:46px; box-sizing:border-box; font:inherit; width:240px; }
+#view-apps button.btn { all:unset; box-sizing:border-box; cursor:pointer; background:var(--grad); color:#fff; font-family:"Russo One"; font-size:15px; padding:12px 22px; border-radius:12px; text-align:center; display:inline-block; box-shadow:0 6px 18px rgba(255,45,138,.35); }
+#view-apps button.btn:hover { filter:brightness(1.1); }
+#view-apps button.btn:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
+.side a.now i { border-color:var(--pink); }
+#aaSteps a { cursor:default; }
+.rail button { line-height:1.2; }
+@media (max-width: 960px) { .aa3, .aa-how { grid-template-columns:1fr; } .aa-words { grid-template-columns:1fr; } }
+
+/* ---------- guide.js: next step, folded boxes ---------- */
+.g-next { display:flex; align-items:center; justify-content:space-between; gap:18px; flex-wrap:wrap; background:var(--card); border:2px solid var(--pink); border-radius:14px; padding:14px 18px; margin:0 0 16px; }
+.g-next:empty { display:none; }
+.g-next > div { flex:1 1 320px; }
+.g-label { display:block; font:400 10.5px "Russo One"; letter-spacing:.18em; text-transform:uppercase; color:var(--muted); }
+.g-next div > b { display:block; font:400 19px "Russo One"; margin:2px 0; } .g-next p { margin:0; color:var(--muted); font-size:14px; } .g-next p b { color:var(--text); }
+button.g-go { all:unset; box-sizing:border-box; cursor:pointer; background:var(--grad); color:#fff; font-family:"Russo One"; font-size:15px; padding:12px 22px; border-radius:12px; box-shadow:0 6px 18px rgba(255,45,138,.35); white-space:nowrap; }
+button.g-go:hover { filter:brightness(1.1); } button.g-go:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
+.g-fold > summary { cursor:pointer; list-style:none; display:flex; align-items:center; gap:12px; flex-wrap:wrap; font-weight:700; font-size:13.5px; color:var(--muted); }
+.g-fold > summary::-webkit-details-marker { display:none; }
+.g-fold > summary::before { content:""; width:7px; height:7px; border-right:2px solid var(--pink); border-bottom:2px solid var(--pink); transform:rotate(-45deg); transition:transform .15s; flex:none; }
+.g-fold[open] > summary::before { transform:rotate(45deg); }
+.g-fold > summary:hover { color:var(--text); }
+.g-fold > summary:focus-visible { outline:2px solid var(--focus); outline-offset:3px; border-radius:6px; }
+.g-fold > summary .eyebrow { margin:0; }
+.g-hint { font-weight:400; font-size:13px; color:var(--muted); }
+.g-body { padding-top:12px; }
+.card > .g-fold:not(:first-child) { margin-top:14px; }
+.g-note { margin:0 0 16px; padding:0 4px; } .g-note .info { margin:10px 0 0; }
+.g-note:has(> .info[hidden]) { display:none; }
+.g-groups { display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:16px; margin-top:16px; }
+.g-group h4 { margin:0 0 8px; font:400 12.5px "Russo One"; letter-spacing:.08em; color:var(--muted); }
+.g-group button.ghost { display:block; width:100%; margin:0 0 8px; text-align:center; white-space:normal; line-height:1.35; overflow-wrap:break-word; }
+.g-group:not(:has(button:not([hidden]))) { display:none; }
+.g-rest { margin:8px 0 0 !important; }
+:root[data-theme="light"] .g-next { background:var(--card); }

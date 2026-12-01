@@ -54,6 +54,11 @@
     <Content Include="..\settings-table-ac.js" Link="web\settings-table-ac.js" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\settings-table-acc.js" Link="web\settings-table-acc.js" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\settings-table-beamng.js" Link="web\settings-table-beamng.js" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\app-list.js" Link="web\app-list.js" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\guide.js" Link="web\guide.js" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\app-analyser-core.js" Link="web\app-analyser-core.js" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\app-analyser.js" Link="web\app-analyser.js" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\settings-table-rf2.js" Link="web\settings-table-rf2.js" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\looks.js" Link="web\looks.js" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\settings-table-pmr.js" Link="web\settings-table-pmr.js" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\settings-table-raceroom.js" Link="web\settings-table-raceroom.js" CopyToOutputDirectory="PreserveNewest" />

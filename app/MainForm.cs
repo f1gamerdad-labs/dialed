@@ -252,7 +252,7 @@ public sealed class MainForm : Form
         if (tray != null) return tray;
         var menu = new ContextMenuStrip();
         menu.Items.Add("Show Dialed", null, (_, _) => ShowFromTray());
-        menu.Items.Add("Start or stop a capture", null, (_, _) => _ = ToggleCaptureAsync());
+        menu.Items.Add("Start or stop a capture", null, (_, _) => _ = ToggleCaptureAsync(outsideGame: true));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit Dialed", null, (_, _) => { exiting = true; Close(); });
         tray = new NotifyIcon { Text = "Dialed", ContextMenuStrip = menu, Icon = Icon ?? SystemIcons.Application, Visible = false };
@@ -311,7 +311,13 @@ public sealed class MainForm : Form
                 if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var u) || u.Host == "tuner.local") return;
                 e.Cancel = true; OpenExternal(e.Uri);
             };
-            core.NavigationCompleted += async (_, _) => { if (selfTest) await RunSelfTest(); };
+            core.NavigationCompleted += async (_, e) => { Paths.Log_("page loaded: " + (e.IsSuccess ? "ok" : e.WebErrorStatus.ToString())); if (selfTest) await RunSelfTest(); };
+            // A blank window would otherwise leave no trace. If the page's process dies, say so in the log and load the page again.
+            core.ProcessFailed += (_, e) =>
+            {
+                Paths.Log_($"window process failed: {e.ProcessFailedKind}, {e.Reason}");
+                if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) core.Reload();
+            };
             // Look for a page update shortly after the app opens, then every few hours, if the user has not switched it off.
             updateTimer.Tick += async (_, _) => { if (settings.AutoUpdateCheck) await CheckUpdateAsync(silent: true); };
             updateTimer.Start();
@@ -388,7 +394,10 @@ public sealed class MainForm : Form
         return running.Count == 1 ? running[0] : currentSim;
     }
 
-    async Task ToggleCaptureAsync()
+    AppDef[]? appWatch;   // set by the page while an App Analyser test is running: record what these programs use during captures
+
+    /// <param name="outsideGame">Asked for with a click in Dialed or its tray menu, so the player still has to get back into the game.</param>
+    async Task ToggleCaptureAsync(bool outsideGame = false)
     {
         if (capture != null) { Paths.Log_("capture: cancelled by hotkey or button"); capture.Cancel(); if (!SoundPack.Play("cancel")) CaptureService.BeepSeq((520, 220)); return; }
         capture = new CancellationTokenSource();
@@ -399,14 +408,16 @@ public sealed class MainForm : Form
             currentSim = sim; settings.LastSim = sim.Id; settings.Save();
             Post(new { type = "capture", phase = "sim", sim = sim.Id }); // the page switches its picker to match
         }
-        Paths.Log_($"capture start: {sim.Name}, {Settings.ValidCaptureSeconds(settings.CaptureSeconds)}s");
+        var countdown = Settings.ValidCountdown(settings.Countdown);
+        if (outsideGame && countdown == 0) countdown = 3;   // instant is for the hotkey: after a click the game is not in front yet
+        Paths.Log_($"capture start: {sim.Name}, {Settings.ValidCaptureSeconds(settings.CaptureSeconds)}s, countdown {countdown}s");
         TrayText("Dialed: capturing");
         if (settings.HideOnCapture && Visible) HideToTray(true);   // out of the way of the game; the sounds still say what is happening
-        if (!SoundPack.Has("announce")) CaptureService.BeepSeq((784, 110), (1047, 150)); // "got it", so the press is audible even when the app is hidden behind a full-screen game (the spoken "Capture about to start" does this job when it exists)
+        if (countdown >= 6 && !SoundPack.Has("announce")) CaptureService.BeepSeq((784, 110), (1047, 150)); // "got it" (3 s and instant make their own sound at once), so the press is audible even when the app is hidden behind a full-screen game (the spoken "Capture about to start" does this job when it exists)
         try
         {
-            var r = await CaptureService.RunAsync(sim, Settings.ValidCaptureSeconds(settings.CaptureSeconds), settings.Countdown, Post, capture.Token);
-            Post(new { type = "capture", phase = "done", sim = sim.Id, name = r.Name, text = r.Text, vramUsedBytes = r.VramUsedBytes, vramTotalBytes = r.VramTotalBytes, busy = r.Busy });
+            var r = await CaptureService.RunAsync(sim, Settings.ValidCaptureSeconds(settings.CaptureSeconds), countdown, Post, capture.Token, appWatch);
+            Post(new { type = "capture", phase = "done", sim = sim.Id, name = r.Name, text = r.Text, vramUsedBytes = r.VramUsedBytes, vramTotalBytes = r.VramTotalBytes, busy = r.Busy, apps = r.Apps });
             Notify("Capture complete", "Click to open Dialed.");
         }
         catch (OperationCanceledException) { Post(new { type = "capture", phase = "cancelled" }); Notify("Capture cancelled", "Nothing was saved."); }
@@ -614,7 +625,7 @@ public sealed class MainForm : Form
                         type = "hello", appVersion = new { content = UpdateService.CurrentVersion(), host = UpdateService.HostVersion },
                         updates = new { configured = UpdateService.Configured, auto = settings.AutoUpdateCheck, autoInstall = settings.AutoInstall, canRevert = UpdateService.CanRevert },
                         hotkey = HotkeyInfo(), hotkeyError = hotkeyStatus, iniDir = Paths.IRacingDocs,
-                        ini = IniService.List(), lastIni = settings.LastIni, seconds = Settings.ValidCaptureSeconds(settings.CaptureSeconds), countdown = settings.Countdown,
+                        ini = IniService.List(), lastIni = settings.LastIni, seconds = Settings.ValidCaptureSeconds(settings.CaptureSeconds), countdown = Settings.ValidCountdown(settings.Countdown), countdownChoice = true, appAnalyser = true,
                         cueVoice = settings.CueVoice, voiceClips = SoundPack.ClipsExist(), screenHz = PcCheck.PrimaryRefresh(),
                         tray = new { mode = settings.TrayMode, hideOnCapture = settings.HideOnCapture, notify = settings.NotifyOnCapture },
                         elevated = Unelevated.IsElevated(), docsDir = Paths.DialedDocs,
@@ -718,6 +729,16 @@ public sealed class MainForm : Form
                     Post(new { type = "tidyDone", moved, failed, dest = Path.Combine(Paths.Backups, BackupService.MovedFolder) });
                     break;
                 }
+                case "setAppWatch":
+                    appWatch = r.TryGetProperty("apps", out var wl) && wl.ValueKind == JsonValueKind.Array ? AppDef.FromJson(wl) : null;
+                    Paths.Log_("app watch: " + (appWatch == null ? "off" : appWatch.Length + " programs"));
+                    break;
+                case "appScan":
+                {
+                    var defs = AppDef.FromJson(r.GetProperty("apps"));
+                    _ = Task.Run(() => Post(new { type = "appScan", running = AppUsage.Running(defs) }));
+                    break;
+                }
                 case "busyCheck":
                     Post(new { type = "busy", busy = Busy.Running(), running = SimService.RunningMap(), holding = SimService.HoldingMap() });
                     break;
@@ -736,7 +757,12 @@ public sealed class MainForm : Form
                         r.TryGetProperty("closeSim", out var cs) && cs.GetBoolean());
                     break;
                 }
-                case "startCapture": _ = ToggleCaptureAsync(); break;
+                case "startCapture": _ = ToggleCaptureAsync(outsideGame: !(r.TryGetProperty("next", out var nx) && nx.GetBoolean())); break;   // "next": the following run of three, the player is already driving
+                case "setCountdown":
+                    if (capture != null) break;
+                    settings.Countdown = Settings.ValidCountdown(r.GetProperty("seconds").GetInt32()); settings.Save();
+                    Paths.Log_("countdown: " + settings.Countdown + " s");
+                    break;
                 case "setHotkey":
                 {
                     var h = new Hotkey
@@ -847,6 +873,21 @@ public sealed class MainForm : Form
             Check("VRAM: with no adapter figure, more than 125% of the card is rejected", Vram.Sampler.Plausible(43683 * MB, 2696 * MB, null, 8192L * 1048576) == 2696 * MB);
             Check("VRAM: with no adapter figure, a plausible value is kept", Vram.Sampler.Plausible(7000 * MB, 6000 * MB, null, 8192L * 1048576) == 7000 * MB);
             Check("VRAM: with nothing else to go on the original figure is kept", Vram.Sampler.Plausible(43683 * MB, null, 4817 * MB, 8192L * 1048576) == 43683 * MB);
+
+            // ----- App Analyser: read-only, against whatever is running on this PC (Explorer always is) -----
+            var watch = new[] { new AppDef("Explorer", "Other apps", new[] { "explorer" }, true), new AppDef("Nothing", "Overlays", new[] { "no-such-program*" }, false) };
+            Check("Apps: spots a running program and not a missing one", AppUsage.Running(watch).SequenceEqual(new[] { "Explorer" }));
+            Check("Apps: the page's list is read, and too-short patterns are ignored",
+                AppDef.FromJson(JsonDocument.Parse("[{\"name\":\"A\",\"section\":\"s\",\"match\":[\"abc*\"]},{\"name\":\"B\",\"section\":\"s\",\"match\":[\"*\"]}]").RootElement).Select(d => d.Name).SequenceEqual(new[] { "A" }));
+            var timer = Stopwatch.StartNew();
+            var usage = Task.Run(async () => { var s = new AppUsage.Sampler(watch, new[] { "no-such-sim" }); await Task.Delay(10000); return await s.StopAsync(); }).GetAwaiter().GetResult();
+            var usageJson = JsonSerializer.Serialize(usage);
+            using (var u = JsonDocument.Parse(usageJson))
+            {
+                var sane = u.RootElement.ValueKind == JsonValueKind.Object && u.RootElement.GetProperty("samples").GetInt32() >= 1 &&   /* the first counter reading after a restart can take seconds */u.RootElement.GetProperty("apps").GetArrayLength() == 1
+                    && u.RootElement.GetProperty("apps")[0].GetProperty("memoryMB").GetDouble() > 10 && u.RootElement.GetProperty("pcCpu").GetDouble() is > 0 and <= 100;
+                Check("Apps: records what a program used", sane, usageJson);
+            }
 
             var docs = Paths.IRacingDocs; var live = Path.Combine(docs, "rendererDX11Monitor.ini");
             if (IniService.IRacingRunning()) { Check("iRacing must be closed for this test", false); throw new InvalidOperationException("sim running"); }
@@ -1015,6 +1056,21 @@ public sealed class MainForm : Form
                     Check("BeamNG: write succeeds with a byte-exact backup", bw.ok && bw.backup != null && File.ReadAllBytes(bw.backup).SequenceEqual(borig), bw.message);
                     var brr = BackupService.Restore("beamng", Path.GetFileName(bw.backup!));
                     Check("BeamNG: restore puts the original bytes back", brr.ok && File.ReadAllBytes(bjson).SequenceEqual(borig), brr.message);
+                }
+                if (Paths.SimOverrides.TryGetValue("rf2", out var froot)) // --sim-rf2=<throwaway folder holding UserData\Config_DX11.ini and UserData\player\player.JSON>
+                {
+                    var rf = SimService.Rf2; var fini = Path.Combine(froot, @"UserData\Config_DX11.ini"); var fjson = Path.Combine(froot, @"UserData\player\player.JSON");
+                    var fd = SimService.Describe().First(x => (string)x.GetType().GetProperty("id")!.GetValue(x)! == "rf2");
+                    Check("rF2: found and switched on", (bool)fd.GetType().GetProperty("found")!.GetValue(fd)! && !(bool)fd.GetType().GetProperty("comingSoon")!.GetValue(fd)!);
+                    byte[] iorig = File.ReadAllBytes(fini), jorig = File.ReadAllBytes(fjson);
+                    var fw = SimService.WriteSet(rf, new[] { (rf.Files[0], "I2"), (rf.Files[1], "J2") });
+                    Check("rF2: writes both files", fw.ok && File.ReadAllText(fini) == "I2" && File.ReadAllText(fjson) == "J2", fw.message);
+                    var fbdir = SimService.BackupsDir(rf)!;
+                    var fbi = Directory.GetFiles(fbdir, "Config_DX11 *.ini").FirstOrDefault(); var fbj = Directory.GetFiles(fbdir, "player *.JSON").FirstOrDefault();
+                    Check("rF2: byte-exact backups of both inside UserData", fbi != null && fbj != null && fbdir == Path.Combine(froot, @"UserData\" + Paths.BackupsFolderName)
+                        && File.ReadAllBytes(fbi).SequenceEqual(iorig) && File.ReadAllBytes(fbj).SequenceEqual(jorig), fbdir);
+                    var fr = BackupService.Restore("rf2", Path.GetFileName(fbj ?? ""));
+                    Check("rF2: restore puts the original bytes back", fr.ok && File.ReadAllBytes(fjson).SequenceEqual(jorig), fr.message);
                 }
                 if (Paths.SimOverrides.TryGetValue("pmr", out var proot)) // --sim-pmr=<throwaway folder holding savegame1\settings.xml>
                 {

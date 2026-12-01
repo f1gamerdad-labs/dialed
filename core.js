@@ -50,7 +50,38 @@
       if (col.vramUsed >= 0) { var u = num(c[col.vramUsed]); if (u > 0 && !(u <= cap.vramUsedMax)) cap.vramUsedMax = u; }
     }
     if (cap.ft.length < 300) throw new Error('"' + name + '" has too few frames (' + cap.ft.length + '). Capture at least 30 seconds on track.');
+    trimBackgroundLimit(cap);
     return cap;
+  }
+
+  // Many games drop to 30 FPS while they are not the window in use. A capture started (or ended) that way holds a steady 30 FPS for a moment
+  // and then runs far faster. Those frames are the limiter, not the settings, so they are left out and noted in cap.trimmed.
+  // All of these must hold, so a heavy stretch of real driving is not mistaken for it:
+  //   at least a second, almost every frame close to 33.3 ms, the graphics card clearly waiting, and the rest at least 1.45 times faster.
+  function trimBackgroundLimit(cap) {
+    var ft = cap.ft, n = ft.length, LIMIT = 1000 / 30;
+    function near(i) { return ft[i] > LIMIT * 0.87 && ft[i] < LIMIT * 1.13; }
+    function median(a) { return pct(sorted(a), 0.5); }
+    function run(from, step) {   // how many frames from this end are held at the limit (one odd frame in ten is allowed)
+      var odd = 0, count = 0, last = 0, i;
+      for (i = from; i >= 0 && i < n; i += step) {
+        count++;
+        if (near(i)) last = count; else if (++odd > Math.max(2, count * 0.1)) break;
+      }
+      return last;
+    }
+    var head = run(0, 1), tail = head < n ? run(n - 1, -1) : 0;
+    function check(a, b) {   // frames a..b-1
+      var part = ft.slice(a, b), ms = part.reduce(function (x, y) { return x + y; }, 0), g = median(cap.gpuBusy.slice(a, b));
+      return ms >= 1000 && Math.abs(median(part) - LIMIT) < 1 && !(g > LIMIT * 0.75) ? ms : 0;
+    }
+    var headMs = head ? check(0, head) : 0, tailMs = tail ? check(n - tail, n) : 0;
+    if (!headMs) head = 0;
+    if (!tailMs) tail = 0;
+    if (!head && !tail) return;
+    if (n - head - tail < 300 || !(median(ft.slice(head, n - tail)) < LIMIT / 1.45)) return;
+    ['ft', 'cpuBusy', 'gpuBusy', 'gpuUtil'].forEach(function (k) { cap[k] = cap[k].slice(head, n - tail); });
+    cap.trimmed = { startSec: headMs / 1000, endSec: tailMs / 1000 };
   }
 
   // ---------- statistics ----------
@@ -240,6 +271,7 @@
         if (c.dir === 'revert') { if (recent) mem.reverted[c.key] = c.name; return; }
         if (!r.result || changesMade > 2) return; // an outcome can only be credited when few changes were made together
         var e = mem.ev[c.key] = mem.ev[c.key] || { helped: 0, noEffect: 0, hurt: 0 };
+        if (r.result.verdict === 'same' && r.result.otherGain) return;   // the average or stutters improved, so it is not "no effect"
         if (r.result.verdict === 'better') e.helped++; else if (r.result.verdict === 'same') e.noEffect++; else e.hurt++;
       });
       (r.skipped || []).forEach(function (k) { mem.skips[k] = (mem.skips[k] || 0) + 1; });
@@ -454,9 +486,15 @@
       out.notes.push('Your earlier captures were about ' + Math.round(b.perCapture) + ' seconds each and these are about ' + Math.round(perNow) +
         ', so they cover different parts of the lap. For a fair comparison use the same capture length every round.');
     var rel = out.delta.low1 / b.low1;
+    // 1% lows are not the whole story: a clearly higher average, or far fewer stutters, is also a gain.
+    var avgUp = b.avgFps > 0 && out.delta.avgFps / b.avgFps >= 0.05;
+    var fewerStutters = b.spikesPerMin - m.spikesPerMin >= 2 && m.spikesPerMin <= b.spikesPerMin / 2;
     // A difference only counts when it is bigger than the run-to-run noise: how far the separate captures of each round differ from each other (half their range is a fair guide to how far one run strays).
     var noise = Math.max(m.lowSpread || 0, b.lowSpread || 0) / 2, thr = Math.max(0.03, noise);
     out.verdict = rel <= -thr ? 'worse' : rel >= thr ? 'better' : 'same';
+    out.otherGain = out.verdict === 'same' && (avgUp || fewerStutters);
+    if (out.otherGain) out.notes.push('Your 1% lows are about the same, but ' + (avgUp ? 'your average rose from ' + Math.round(b.avgFps) + ' to ' + Math.round(m.avgFps) + ' FPS' : 'you have far fewer stutters') +
+      ', so this round did help. Keep the changes unless you notice a difference in the picture that bothers you.');
     if (Math.abs(rel) >= 0.03 && Math.abs(rel) < thr) out.notes.push('Your 1% lows moved by about ' + Math.round(Math.abs(rel) * 100) + '%, but your separate captures differ from each other by about ' + Math.round(Math.max(m.lowSpread || 0, b.lowSpread || 0) * 100) + '%, so that is within the noise. Capture two or three clean runs each time for a firmer answer.');
 
     var inPlace = out.verify.filter(function (v) { return v.status === 'applied'; });
@@ -496,7 +534,7 @@
       }
     }
     // No measurable gain: a change that cost some looks bought nothing, so offer to put those looks back (never ticked by default).
-    if (!out.reverts.length && out.verdict === 'same') {
+    if (!out.reverts.length && out.verdict === 'same' && !out.otherGain) {
       inPlace.filter(function (v) { return byKey[v.key].visual >= 1; })
         .sort(function (x, y) { return byKey[y.key].visual - byKey[x.key].visual; })
         .slice(0, 2).forEach(function (v) {
@@ -854,36 +892,49 @@
   }
 
   // ---------- BeamNG.drive: settings.json (flat JSON, one "Key":value per line) ----------
-  // words: { key: [level words] } from the settings table. Word values are read as their index (0 = lowest) and written back as words.
-  function parseBeamngJson(text, words) {
-    var data = JSON.parse(text.replace(/^\uFEFF/, '')), o = {};
+  // table.words: { key: [level words] }. Word values are read as their index (0 = lowest) and written back as words.
+  // table.defaults: BeamNG only saves values that differ from the default, so a missing key reads as the default.
+  function parseBeamngJson(text, table) {
+    var data = JSON.parse(text.replace(/^\uFEFF/, '')), o = {}, words = table.words || {};
+    // only a real graphics settings file gets defaults filled in (never an empty or unrelated JSON file)
+    if (data.GraphicMeshQuality !== undefined) Object.keys(table.defaults || {}).forEach(function (k) { if (data[k] === undefined) data[k] = table.defaults[k]; });
+    // the game's old on/off switches win over the quality word beside them
+    if (data.PostFXSSAOGeneralEnabled === false) data.PostFXSSAOGeneralQuality = 'Off';
+    if (data.PostFXSSREnabled === false) data.PostFXSSRQuality = 'Off';
     Object.keys(data).forEach(function (k) {
       var v = data[k];
       if (v && typeof v === 'object') return;
-      if (words && words[k]) { var i = words[k].indexOf(String(v)); o[k] = i >= 0 ? String(i) : 'unknown:' + v; return; }
+      if (words[k]) { var i = words[k].indexOf(String(v)); o[k] = i >= 0 ? String(i) : 'unknown:' + v; return; }
       o[k] = v === true ? '1' : v === false ? '0' : String(v);
     });
     return { BeamNG: o };
   }
-  // Changes only the value of matching top-level "Key":value lines. When a word setting changes, the overall preset is set to "Custom",
-  // because BeamNG only keeps individual quality levels when the overall preset is Custom.
-  function patchBeamngJson(text, changes, words) {
-    var want = {}, wordChange = false;
-    changes.forEach(function (c) { want[c.key] = c; if (words && words[c.key]) wordChange = true; });
-    return text.split(/(\r?\n)/).map(function (line) {
-      var m = line.match(/^(\s*)"([^"\\]+)"(\s*:\s*)(.*?)(,?)\s*$/);
+  // Changes only the value of matching top-level "Key":value lines; a key the file does not have yet is added as a new first line.
+  // Changing a setting that belongs to the overall presets sets the preset to "Custom", as the game's menu does.
+  function patchBeamngJson(text, changes, table) {
+    var words = table.words || {}, bools = table.bools || [], want = {}, custom = false, seen = {};
+    changes.forEach(function (c) { want[c.key] = c; if ((table.presetKeys || []).indexOf(c.key) >= 0) custom = true; });
+    function value(c) {
+      if (words[c.key]) return '"' + words[c.key][c.to] + '"';
+      if (bools.indexOf(c.key) >= 0) return c.to ? 'true' : 'false';
+      return String(c.to);
+    }
+    var out = text.split(/(\r?\n)/).map(function (line) {
+      var m = line.match(/^( {2}|\t)"([^"\\]+)"(\s*:\s*)(.*?)(,?)\s*$/);   // top level only
       if (!m) return line;
-      if (wordChange && m[2] === 'GraphicOverallQuality' && m[4] !== '"Custom"') return m[1] + '"' + m[2] + '"' + m[3] + '"Custom"' + m[5];
+      seen[m[2]] = true;
+      if (custom && m[2] === 'GraphicOverallQuality') return m[1] + '"' + m[2] + '"' + m[3] + '"Custom"' + m[5];
       var c = want[m[2]];
-      if (!c) return line;
-      var val;
-      if (words && words[m[2]]) val = '"' + words[m[2]][c.to] + '"';
-      else if (m[4] === 'true' || m[4] === 'false') val = c.to ? 'true' : 'false';
-      else val = String(c.to);
-      return m[1] + '"' + m[2] + '"' + m[3] + val + m[5];
+      return c ? m[1] + '"' + m[2] + '"' + m[3] + value(c) + m[5] : line;
     }).join('');
+    var add = Object.keys(want).filter(function (k) { return !seen[k]; }).map(function (k) { return '  "' + k + '":' + value(want[k]) + ','; });
+    if (custom && !seen.GraphicOverallQuality) add.push('  "GraphicOverallQuality":"Custom",');
+    if (add.length) {
+      var nl = /\r\n/.test(text) ? '\r\n' : '\n';
+      out = out.replace(/^(\uFEFF?\s*\{)[ \t]*\r?\n/, function (all, open) { return open + nl + add.join(nl) + nl; });
+    }
+    return out;
   }
-
   // ---------- Automobilista 2: graphicsconfigdx11.xml ----------
   // One <prop name="Key" key="value" /> line per setting inside the <data> element (the <class> list above it only declares types).
   // Section is always 'GraphicConfigData'. The Mode line is split into Width, Height and RefreshRate (Hz).

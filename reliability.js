@@ -29,7 +29,9 @@
     var label = function (i) { return n > 1 ? 'Capture ' + (i + 1) + ' ' : 'This capture '; };
 
     caps.forEach(function (c, i) {
-      var sec = seconds(c);
+      var sec = seconds(c), cut = c.trimmed;
+      if (cut) add('info', label(i) + [cut.startSec ? 'started with ' + cut.startSec.toFixed(1) + ' seconds' : '', cut.endSec ? 'ended with ' + cut.endSec.toFixed(1) + ' seconds' : ''].filter(Boolean).join(' and ') +
+        ' held at about 30 FPS. That looks like the game not being the window you were in, which many games slow down for, so Dialed left that part out. Click into the game before you start a capture.');
       if (sec < 40) add('warn', label(i) + 'is only ' + Math.round(sec) + ' seconds. Aim for 60, so a few unlucky moments do not decide the result.');
       // repeated near-second freezes: the game lost focus (clicked or switched out), paused or was minimised, so the run is not driving
       var freezes = c.ft.filter(function (f) { return f >= 400; }).length;

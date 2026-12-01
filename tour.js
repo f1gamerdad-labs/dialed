@@ -1,4 +1,4 @@
-/* First-run tour: five short, animated steps that explain how Dialed works. Shown once on first open (after the welcome video if there is one),
+/* First-run tour: a few short, animated steps that explain how Dialed works. Shown once on first open (after the welcome video if there is one),
    and again any time from About. All wording is in STEPS below. The scenes are plain HTML and CSS animation (see styles.css, ".tour"). */
 (function (root) {
   'use strict';
@@ -17,14 +17,14 @@
           '</div>';
       } },
     { id: 'pick', title: 'Pick your sim',
-      text: 'Dialed works with iRacing, Le Mans Ultimate, Automobilista 2, Assetto Corsa, ACC, AC EVO, RaceRoom, Project Motor Racing and AC Rally today, and finds your games for you. BeamNG is coming soon. Each sim keeps its own settings table and its own history.',
+      text: 'Dialed works with iRacing, Le Mans Ultimate, Automobilista 2, Assetto Corsa, ACC, AC EVO, RaceRoom, Project Motor Racing, AC Rally, BeamNG and rFactor 2, and finds your games for you. Each sim keeps its own settings table and its own history.',
       tip: 'VR works for iRacing only for now. Choose VR on the start screen.',
       scene: function () {
-        var names = ['iRacing', 'LMU', 'AMS2', 'ACC', 'EVO', 'RaceRoom', 'PMR', 'Rally'];
-        return '<div class="sc sc-pick"><div class="grid8">' + names.map(function (n, i) { return '<span style="--i:' + i + '"' + (i === 0 ? ' class="pick"' : i > 1 ? ' class="soon"' : '') + '>' + n + '</span>'; }).join('') + '</div></div>';
+        var names = ['iRacing', 'LMU', 'AMS2', 'ACC', 'RaceRoom', 'Rally', 'BeamNG', 'rF2'];
+        return '<div class="sc sc-pick"><div class="grid8">' + names.map(function (n, i) { return '<span style="--i:' + i + '"' + (i === 0 ? ' class="pick"' : '') + '>' + n + '</span>'; }).join('') + '</div></div>';
       } },
     { id: 'capture', title: 'Capture three runs',
-      text: 'Start your game and press {hotkey} while you drive. You get a spoken or beeped countdown, then Dialed records 60 seconds (or 120 or 150 for a whole lap on a long track, set under Capture length). Do it three times in the same session, with a full grid on your heaviest track if you can. Dialed can run all three for you, one after another.',
+      text: 'Start your game and press {hotkey} while you drive. You get a spoken or beeped countdown (10 seconds, 3, or none), then Dialed records 60 seconds (or 120 or 150 for a whole lap on a long track, set under Capture length). Do it three times in the same session, with a full grid on your heaviest track if you can. Dialed can run all three for you, one after another.',
       tip: 'Close Chrome, OBS and Discord first: background programs are the most common cause of stutter.',
       scene: function (ctx) {
         var keys = (ctx.hotkey || 'Ctrl+Shift+F11').split('+').map(function (k) { return '<kbd>' + k + '</kbd>'; }).join('');
@@ -55,6 +55,13 @@
           '<div class="chip backup"><span>&#128193;</span><div>Dialed Backups<small>your old file, saved</small></div></div>' +
           '<div class="chip warn"><span>&#9888;</span><div>The sim will close<small>so the change sticks</small></div></div>' +
           '<div class="verdict"><small>1% low FPS</small><b>86 <em>&rarr;</em> 97</b><i>Better</i></div></div>';
+      } },
+    { id: 'apps', title: 'Find out what your apps are costing you',
+      text: 'App Analyser measures overlays and other programs. Pick what to test, take two captures with it closed and two with it open in the same live race, and Dialed shows the difference, or says plainly that it cannot measure one.',
+      tip: 'Use a live race with AI cars rather than a replay, and keep the same track, car and view for all four captures.',
+      scene: function () {
+        var names = ['Overlays', 'Telemetry', 'Coaching', 'Chat', 'Streaming', 'Closed', 'Open', 'Answer'];
+        return '<div class="sc sc-pick"><div class="grid8">' + names.map(function (n, i) { return '<span style="--i:' + i + '"' + (i === 7 ? ' class="pick"' : '') + '>' + n + '</span>'; }).join('') + '</div></div>';
       } },
     { id: 'more', title: 'And there is more to explore',
       text: 'The PC check finds things outside the sim that cost frame rate, like memory not running at its rated speed. After you capture, Results draws your frame times and marks every stutter. You can save your settings as profiles, share a before/after image, and earn badges as you tune.',

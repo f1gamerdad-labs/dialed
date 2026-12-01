@@ -4,15 +4,15 @@
   'use strict';
   var KEY = 'dialed.whatsNewSeen';
   // The release these notes describe. Change it (and ITEMS) only when there is something new to tell people; small fixes in between do not reopen the window.
-  var RELEASE = '0.11.0';
+  var RELEASE = '1.0.0';
   var TITLE = 'What\'s new in Dialed';
-  // The big banner at the top: set to null for a release with no new sim. `sim` picks the logo (read from the player's own Steam folder, so it is skipped if missing).
-  var HERO = { sim: 'acrally', title: 'Assetto Corsa Rally and Project Motor Racing are now in Dialed', sub: 'Dialed now reads, suggests and applies graphics settings for both. They are new here, so please check your changes in game and share your results. Free, always.' };
+  // The big banner at the top: set to null for a release with nothing to headline. `sim` picks the logo (read from the player's own Steam folder, so it is skipped if missing).
+  var HERO = { sim: null, title: 'New: App Analyser. Find out what your apps are costing you', sub: 'Test an overlay or any other program with it closed and then open, in the same live race, and see the difference it makes on your own PC. Free, always.' };
   var ITEMS = [
-    ['Thank you, Edin', 'A donation from Edin, a member of the community, helped get Assetto Corsa Rally into Dialed. Massive thank you!'],
-    ['Assetto Corsa Rally', 'All 15 graphic quality settings, one careful step at a time. Applying a change switches the graphics preset to Custom, just as changing it in the game does.'],
-    ['Project Motor Racing', 'The settings on the Advanced Graphics page, with the same names as the menu. Applying a change selects the Custom hardware profile.'],
-    ['What stays yours', 'Upscaling, anti-aliasing, resolution, V-sync, frame generation and frame limits are never changed in either game.']
+    ['App Analyser', 'A new section under PC check. It shows which sim programs are running and what they use, and measures what one of them costs in frame rate, or says plainly that it cannot measure a cost.'],
+    ['BeamNG.drive and rFactor 2', 'Both are now switched on. They are new here, so please check your changes in game and share your results.'],
+    ['Easier to follow', 'Each main screen now says what to do next, with the less used boxes folded away until you want them.'],
+    ['Your countdown', 'Choose a 10 second or 3 second countdown, or start recording the moment you press the hotkey.']
   ];
 
   // pure: should the window open?

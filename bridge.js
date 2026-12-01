@@ -296,6 +296,7 @@
     $(id).addEventListener('change', function () { send({ type: 'setTray', mode: $('trayMode').checked, hideOnCapture: $('trayHide').checked, notify: $('trayNotify').checked }); });
   });
   $('lenSelect').addEventListener('change', function () { send({ type: 'setCaptureSeconds', seconds: parseInt($('lenSelect').value, 10) || 60 }); });
+  $('countSelect').addEventListener('change', function () { send({ type: 'setCountdown', seconds: parseInt($('countSelect').value, 10) }); });
   $('cueSelect').addEventListener('change', function () { send({ type: 'setCueVoice', voice: $('cueSelect').value === 'voice' }); });
 
   // ---------- messages from the app ----------
@@ -304,6 +305,9 @@
     switch (m.type) {
       case 'hello':
         $('hotkeyBox').value = m.hotkey.text;
+        if (m.appAnalyser && window.TunerApps) window.TunerApps.ready(send, m.hotkey.text);
+        $('countField').hidden = !m.countdownChoice;          // an older program always counts down 10 s, so the choice stays hidden
+        $('countSelect').value = [0, 3].indexOf(m.countdown) >= 0 ? String(m.countdown) : '10';
         $('cueField').hidden = !m.voiceClips;               // the voice/beeps choice only makes sense when the recorded clips are installed
         $('cueSelect').value = m.cueVoice === false ? 'beeps' : 'voice';
         $('lenSelect').value = [60, 120, 150].indexOf(m.seconds) >= 0 ? String(m.seconds) : '60';
@@ -420,6 +424,9 @@
         $('tidyMsg').textContent = 'Moved ' + m.moved + ' file' + (m.moved === 1 ? '' : 's') + ' into ' + m.dest + '.' + (m.failed ? ' ' + m.failed + ' could not be moved.' : '');
         $('tidyMsg').className = 'status ' + (m.failed ? 'warn' : 'good');
         break;
+      case 'appScan':
+        if (window.TunerApps) window.TunerApps.running(m.running || []);
+        break;
       case 'capture':
         capturePhase(m);
         break;
@@ -439,11 +446,15 @@
     runsPlan = $('runsSelect').value === '3' ? 3 : 1;
     try { localStorage.setItem('dialed.runs', String(runsPlan)); } catch (e) { /* not remembered */ }
   });
+  // an App Analyser test takes one capture at a time, because the race is restarted between runs
+  function analysing() { return !!(window.TunerApps && window.TunerApps.wants(sim().id)); }
   function runNote() { return chain ? ' (run ' + chain.done + ' of ' + chain.total + ')' : ''; }
 
   function capturePhase(m) {
+    if (window.TunerApps && window.TunerApps.phase) window.TunerApps.phase(!analysing() ? null : m.phase === 'countdown' ? 'Starting in ' + m.secondsLeft + ' s. Get back in the car.' :
+      m.phase === 'recording' ? 'Recording: ' + m.secondsLeft + ' s left. Keep driving.' : null);
     if (m.phase === 'countdown') {
-      if (!chain && runsPlan > 1) chain = { total: runsPlan, done: 1 };            // the first countdown of a new chain
+      if (!chain && runsPlan > 1 && !analysing()) chain = { total: runsPlan, done: 1 };   // the first countdown of a new chain
       setCapturing(true);
       window.TunerHost.phase = 'countdown';
       window.TunerUI.setState('wait', 'Starting in ' + m.secondsLeft + ' s', 'Get back in the car');
@@ -451,6 +462,7 @@
         (m.busy && m.busy.length ? ' Still running: ' + m.busy.join(', ') + '.' : ''), 'warn');
     }
     else if (m.phase === 'recording') {
+      if (!chain && runsPlan > 1 && !capturing && !analysing()) chain = { total: runsPlan, done: 1 };   // an instant start sends no countdown
       setCapturing(true);
       window.TunerHost.phase = 'recording';
       window.TunerUI.setState('rec', 'Recording', m.secondsLeft + ' s left. Keep driving.');
@@ -461,6 +473,7 @@
     else if (m.phase === 'error') { chain = null; setCapturing(false); endPhase(); status(m.message, 'bad'); }
     else if (m.phase === 'done') {
       setCapturing(false); endPhase();
+      if (window.TunerApps && window.TunerApps.take(m)) { chain = null; status('That capture went to your App Analyser test.', 'good'); return; }
       var more = false;
       try {
         var cap = core.parseCapture(m.text, m.name);
@@ -472,7 +485,7 @@
         else status((chain ? 'All ' + chain.total + ' runs saved. ' : 'Captured ' + cap.ft.length + ' frames. Capture again for a better average, or ') + 'press Analyse.' +
           (m.busy && m.busy.length ? ' Note: ' + m.busy.join(', ') + ' was running, which may have skewed this capture.' : ''), m.busy && m.busy.length ? 'warn' : 'good');
       } catch (err) { chain = null; status(err.message, 'bad'); }
-      if (more) { chain.done++; setTimeout(function () { if (chain && !capturing) send({ type: 'startCapture' }); }, 3000); }
+      if (more) { chain.done++; setTimeout(function () { if (chain && !capturing) send({ type: 'startCapture', next: true }); }, 3000); }
       else { if (chain && chain.total >= 3 && window.TunerBadges) window.TunerBadges.event('threeRuns'); chain = null; }
     }
   }

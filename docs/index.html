@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dialed: sim graphics settings built from your own PC</title>
-<meta name="description" content="Dialed reads your frame data and your sim's graphics settings, then tells you which settings to change first for a smoother frame rate. Free, always, for iRacing, Le Mans Ultimate, Automobilista 2, Assetto Corsa (including Custom Shaders Patch), Assetto Corsa Competizione, Assetto Corsa EVO, RaceRoom, Project Motor Racing and Assetto Corsa Rally, with BeamNG, American Truck Simulator and rFactor 2 coming soon. VR is supported for iRacing only, tested on a Pimax Dream Air.">
+<meta name="description" content="Dialed reads your frame data and your sim's graphics settings, then tells you which settings to change first for a smoother frame rate. Free, always, for iRacing, Le Mans Ultimate, Automobilista 2, Assetto Corsa (including Custom Shaders Patch), Assetto Corsa Competizione, Assetto Corsa EVO, RaceRoom, Project Motor Racing, Assetto Corsa Rally, BeamNG.drive and rFactor 2. Find out what your apps are costing you with App Analyser. VR is supported for iRacing only, tested on a Pimax Dream Air.">
 <meta property="og:title" content="Dialed by F1GamerDad: Sim Graphics Optimiser">
 <meta property="og:description" content="Capture a few laps. Dialed tells you what to change first. Rules-based, private, with backups and undo.">
 <meta property="og:image" content="img/app-results.png">
@@ -108,7 +108,7 @@ footer { margin-top:80px; border-top:1px solid var(--line); background:var(--rai
 <body>
 <nav class="top"><div class="wrap">
   <a class="brand" href="#top"><img src="assets/f1gd-logo.png" alt="">Dialed</a>
-  <a class="l" href="#start">Quick start</a><a class="l" href="#how">How it works</a><a class="l" href="#sims">Sims</a><a class="l" href="#help">Help</a><a class="l keep" href="#access">Download now</a><button class="themebtn" id="themeBtn" type="button" aria-label="Switch to the light theme">Light</button>
+  <a class="l" href="#start">Quick start</a><a class="l" href="#how">How it works</a><a class="l" href="#apps">App Analyser</a><a class="l" href="#sims">Sims</a><a class="l" href="#help">Help</a><a class="l keep" href="#access">Download now</a><button class="themebtn" id="themeBtn" type="button" aria-label="Switch to the light theme">Light</button>
 </div></nav>
 
 <header class="hero" id="top"><div class="wrap">
@@ -121,7 +121,7 @@ footer { margin-top:80px; border-top:1px solid var(--line); background:var(--rai
     <a class="btn ghost" href="#start">See the quick start guide</a>
   </div>
   <p class="meta">Free, always · Windows 10 and 11 · 58 MB installer · the download link is emailed to you · no account</p>
-  <div class="pills"><span class="pill"><b>7 sims</b>, plus <b>iRacing VR</b></span><span class="pill">Backups and <b>undo</b></span><span class="pill"><b>Free</b>, always</span><span class="pill">Nothing <b>uploaded</b></span></div>
+  <div class="pills"><span class="pill"><b>11 sims</b>, plus <b>iRacing VR</b></span><span class="pill">New: <b>App Analyser</b></span><span class="pill">Backups and <b>undo</b></span><span class="pill"><b>Free</b>, always</span><span class="pill">Nothing <b>uploaded</b></span></div>
   <div class="shot"><div class="frame"><img src="img/app-results.png" alt="Dialed's results screen: average FPS, 1% lows, what is limiting you and graphics memory use, with the frame-time chart below" width="1280" height="800"></div>
   <p class="cap">Real screen, real captures. Here the graphics card is flat out and graphics memory is nearly full, so Dialed looks for savings there first. Below it, your frame times over the capture.</p></div>
 </div></header>
@@ -139,7 +139,7 @@ footer { margin-top:80px; border-top:1px solid var(--line); background:var(--rai
   <p class="sub">The first time you open Dialed it walks you through a short tour. Here is what to expect.</p>
   <div class="grid" style="margin-top:24px">
     <div class="card step"><span class="n">1</span><h3>Open Dialed first, then your sim</h3><p>Dialed needs Windows permission to measure your frame rate, so Windows asks when it opens. Open Dialed before you start your sim: that prompt can freeze a full-screen game. Set your game to Borderless Windowed so it stays on screen when you click another monitor.</p></div>
-    <div class="card step"><span class="n">2</span><h3>Pick your sim</h3><p>iRacing, Le Mans Ultimate, Automobilista 2, Assetto Corsa, ACC, AC EVO, RaceRoom, Project Motor Racing and AC Rally today, with the rest coming soon. Dialed finds your games for you, and each sim keeps its own settings table and its own history.</p></div>
+    <div class="card step"><span class="n">2</span><h3>Pick your sim</h3><p>iRacing, Le Mans Ultimate, Automobilista 2, Assetto Corsa, ACC, AC EVO, RaceRoom, Project Motor Racing, AC Rally, BeamNG and rFactor 2. Dialed finds your games for you, and each sim keeps its own settings table and its own history.</p></div>
     <div class="card step"><span class="n">3</span><h3>Capture three runs</h3><p>Start your game and press the hotkey while you drive. You get a spoken or beeped countdown, then 60 seconds are recorded (or 120 or 150, if you want a whole lap on a long track such as Spa). Do it three times in the same session, with a full grid on your heaviest track if you can, or let Dialed run all three for you.</p></div>
     <div class="card step"><span class="n">4</span><h3>Get a short priority list</h3><p>Dialed works out whether your processor, graphics card or graphics memory is the limit, then lists the changes best first with their gain, visual cost and how sure it is. The top three are ticked for you.</p></div>
     <div class="card step"><span class="n">5</span><h3>Apply safely, then check</h3><p>One click backs up your settings file, closes the sim after a big warning, and writes the change. Start the game, capture again, and Dialed tells you what each change did and what to put back.</p></div>
@@ -185,6 +185,18 @@ footer { margin-top:80px; border-top:1px solid var(--line); background:var(--rai
   </div>
 </div></section>
 
+<section id="apps"><div class="wrap">
+  <p class="eyebrow">New: App Analyser</p><h2>Find out what your apps are costing you.</h2>
+  <p class="sub">Overlays, telemetry, coaching software, chat, streaming tools: most sim racers run a few programs beside the sim. App Analyser shows which ones are running, what each uses while you drive, and measures what one of them costs in frame rate on your own PC.</p>
+  <div class="grid">
+    <div class="card step"><span class="n">1</span><h3>Pick what to test</h3><p>One overlay or app, all your overlays, or everything at once. If a program is not listed, add it by name.</p></div>
+    <div class="card step"><span class="n">2</span><h3>Race it closed, then open</h3><p>Two captures each way in the same live race. Dialed ticks off each step and checks the program really is closed or open.</p></div>
+    <div class="card step"><span class="n">3</span><h3>Get a straight answer</h3><p>The difference in frame rate, 1% lows and stutters, or a plain "no cost we can measure" when the change is no bigger than normal run-to-run variation.</p></div>
+  </div>
+  <div class="shot"><div class="frame"><img src="img/app-analyser.png" alt="Dialed's App Analyser report: what one program cost in frame rate, closed against open" width="1280" height="800" loading="lazy"></div>
+  <p class="cap">Example figures with a made-up program. Your result comes from your own captures, and some programs will show no cost you can measure.</p></div>
+</div></section>
+
 <section id="more"><div class="wrap">
   <p class="eyebrow">More than a settings list</p><h2>Everything around the settings, too.</h2>
   <p class="sub">Some of the biggest frame rate problems are not in the sim at all. Dialed looks at those as well, and makes the whole process easier to repeat and to share.</p>
@@ -225,11 +237,11 @@ footer { margin-top:80px; border-top:1px solid var(--line); background:var(--rai
     <div class="sim"><img src="assets/sims/acevo.png" alt="Assetto Corsa EVO" loading="lazy"><p>23 graphics settings, from supersampling and anti-aliasing to shadows, reflections, clouds and mirrors, one careful step at a time. Upscaling is left to you.</p><span class="status">Supported</span></div>
     <div class="sim"><img src="assets/sims/acrally.png" alt="Assetto Corsa Rally" loading="lazy"><p>New. The 15 graphic quality settings, one careful step at a time. Upscaling and the frame limit are left to you.</p><span class="status">Supported</span></div>
     <div class="sim"><img src="assets/sims/pmr.png" alt="Project Motor Racing" loading="lazy"><p>New. The Advanced Graphics settings, from shadows and reflections to draw distances and textures, one step at a time.</p><span class="status">Supported</span></div>
-    <div class="sim"><img src="assets/sims/beamng.png" alt="BeamNG.drive" loading="lazy"><p>Uses BeamNG's own quality levels and its own cost ratings.</p><span class="status soon">Coming soon</span></div>
+    <div class="sim"><img src="assets/sims/beamng.png" alt="BeamNG.drive" loading="lazy"><p>New. 21 graphics settings, using BeamNG's own quality levels and cost ratings.</p><span class="status">Supported</span></div>
     <div class="sim"><img class="colour" src="assets/sims/ats.png" alt="American Truck Simulator" loading="lazy" style="height:84px"><p>On the list. Support is still to be built.</p><span class="status soon">Coming soon</span></div>
-    <div class="sim"><img class="colour" src="assets/sims/rf2.png" alt="rFactor 2" loading="lazy" style="height:84px"><p>On the list. Support is still to be built.</p><span class="status soon">Coming soon</span></div>
+    <div class="sim"><img class="colour" src="assets/sims/rf2.png" alt="rFactor 2" loading="lazy" style="height:84px"><p>New. Detail, shadows, reflections, visible vehicles, rain and post effects, across both of its settings files.</p><span class="status">Supported</span></div>
   </div>
-  <p class="meta" style="margin-top:14px">iRacing, Le Mans Ultimate, Automobilista 2, Assetto Corsa, ACC, AC EVO, RaceRoom, Project Motor Racing and Assetto Corsa Rally are ready. BeamNG is built and still being tested. American Truck Simulator and rFactor 2 are planned. All three will arrive as free updates, and you can say which one you want most with the Ideas button. A special thank you to Edin, a community member whose donation helped bring Assetto Corsa Rally to Dialed.</p>
+  <p class="meta" style="margin-top:14px">iRacing, Le Mans Ultimate, Automobilista 2, Assetto Corsa, ACC, AC EVO, RaceRoom, Project Motor Racing, Assetto Corsa Rally, BeamNG.drive and rFactor 2 are ready. American Truck Simulator is planned and will arrive as a free update. You can say what you want next with the Ideas button. A special thank you to Edin, a community member whose donation helped bring Assetto Corsa Rally to Dialed.</p>
 </div></section>
 
 <section class="praise" aria-label="Community"><div class="wrap">
@@ -272,6 +284,7 @@ footer { margin-top:80px; border-top:1px solid var(--line); background:var(--rai
   <details><summary>Why does it close my sim?</summary><p>Sims rewrite their settings file when they exit, which would overwrite the change. So Dialed warns you clearly, closes the sim, saves the file, and you start the sim again.</p></details>
   <details><summary>Which sim should I test with, and where?</summary><p>Pick the heaviest session your PC handles: a full grid, ideally in rain or at night, and capture the first lap. The Setup page lists suggested tests for each sim, and a Launch button starts the game through Steam with Dialed already open. Use the same session every time so rounds compare fairly.</p></details>
   <details><summary>Does it work with Assetto Corsa, Content Manager and Custom Shaders Patch?</summary><p>Yes, with the original Assetto Corsa. Dialed changes the video settings in <code>Documents\Assetto Corsa\cfg\video.ini</code>. If you use Custom Shaders Patch it also adjusts its performance settings (pixel density, level-of-detail distances, lighting, shadows, Extra FX, particles, mirrors, rain and grass), but only for features you have switched on, and only by writing into CSP's own small override files. Content Manager keeps its own copy of AC's settings and writes it back when the game closes, so Dialed closes it together with the game when you apply and tells you first. Weather mods such as Pure are left alone. This is the original Assetto Corsa; Assetto Corsa Competizione and AC EVO are separate games, and Dialed supports those too.</p></details>
+  <details><summary>What does App Analyser look at?</summary><p>The names of running programs it knows about (and any you add), and how much processor, memory, graphics card and graphics memory they use while you capture. It only reads: it never closes, changes or hooks into another program, and the results stay on your PC. It compares what you measured, so it cannot promise that closing something will gain you frame rate.</p></details>
   <details><summary>Does it work in VR?</summary><p>Yes, for iRacing only for now. Choose VR on the start screen and Dialed tunes your iRacing VR file: render resolution, foveated rendering and the usual graphics settings. If your headset uses motion smoothing, you can aim for half your headset's refresh rate. I have only tested it on a Pimax Dream Air, so I can't guarantee the results on other headsets. If you try it, please use Share my result after each round so I can keep testing. The other sims are monitor-only for now. NextLevelXR is a separate VR tool that I use and recommend; Dialed is independent and does not replace it.</p></details>
   <details><summary>Something went wrong.</summary><p>Use the <b>Report</b> button in the app. It saves a zip with your log and (if you tick them) your captures and graphics settings, and sends your message to me. The zip is not uploaded by the app.</p></details>
   <details><summary>Does it send anything about me?</summary><p>No. The only network use is checking GitHub for updates (which you can switch off) and the Report and Ideas buttons when you press them. There is also an optional Share my result button that shows you exactly what it would send and only sends it if you press Send. The more results people share, the more confident the recommendations can become over time. If you want to help improve the advice without pressing it every time, you can tick "share automatically" there (or in About). Then each finished round sends the same anonymous summary: the sim, what limited your PC, the settings changed with their confidence, whether each change was kept, the before and after frame rates and, if you ran the PC check, your processor, graphics card, memory and screen count. No name, email, file paths or capture files. It is off until you turn it on, and you can switch it off at any time.</p></details>

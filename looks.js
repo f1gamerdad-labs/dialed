@@ -3,6 +3,24 @@
    so put the specific rules (shadow distance) before the general ones (shadows). Edit the wording here. */
 (function (root) {
   var RULES = [
+    // BeamNG: exact keys
+    [/^GraphicMeshQuality Mesh quality$/, 'Objects and scenery switch to simpler shapes sooner as they get further away.', 'Objects keep their detail further into the distance.'],
+    [/^GraphicLightingQuality /, 'Light and shade look simpler: flatter reflections and harder shadow edges.', 'Richer lighting, reflections and softer shadows.'],
+    [/^GraphicGrassDensity /, 'Less grass on the ground beside the road.', 'Thicker grass beside the road.'],
+    [/^GraphicTerrainQuality /, 'Distant hills and ground look simpler sooner.', 'The ground keeps its shape further into the distance.'],
+    [/^GraphicMaxDecalCount /, 'Fewer tire marks stay on the road, so older ones disappear sooner.', 'Tire marks stay on the road for longer.'],
+    [/^GraphicCloudsQuality /, 'Clouds look softer and their shadows blockier.', 'Sharper clouds and smoother cloud shadows.'],
+    [/^GraphicDynReflectionFacesPerupdate /, 'Reflections on your car refresh less often, so they can lag a little behind.', 'Reflections on your car refresh more often.'],
+    [/^GraphicDynReflectionQuality /, 'Reflections on your car look blurrier and show less of the surroundings.', 'Sharper, fuller reflections on your car.'],
+    [/^PostFXSSRQuality /, 'Surfaces reflect fewer nearby objects, or more softly.', 'Shiny and wet surfaces reflect nearby objects more clearly.'],
+    [/^PostFXSpecularOcclusionEnabled /, 'Reflections inside gaps and sheltered spots may look a bit too bright.', 'More natural reflections inside gaps and sheltered spots.'],
+    [/^lastSplitCastersEnabled /, 'Large objects far away stop casting shadows.', 'Large objects cast shadows further into the distance.'],
+    [/^vehicleShadowEnabled /, 'Your own car\'s shadow looks less sharp.', 'A sharper shadow from your own car.'],
+    [/^SkipGenerateLicencePlate /, 'Vehicles no longer get their own license plates.', 'Vehicles get their own license plates again.'],
+    // rF2: exact key and name
+    [/^Rain FX Quality Raindrops$/, 'Raindrops on the screen look simpler in the wet.', 'More detailed raindrops on the screen in the wet.'],
+    [/^Soft Particles Soft particles$/, 'Smoke and spray can show hard edges where they meet the track and cars.', 'Softer edges where smoke and spray meet the track and cars.'],
+    [/^Special FX Special effects$/, 'Fewer or simpler effects such as smoke, dust and sparks.', 'More detailed effects such as smoke, dust and sparks.'],
     // PMR: exact keys again
     [/^SettingsVideoGraphicsScreenSpaceShadows /, 'Fine contact shadows disappear, such as around small cockpit details.', 'Fine contact shadows around small details.'],
     [/^SettingsVideoGraphicsCloudShadows /, 'Moving shadows from clouds disappear from the track.', 'Cloud shadows move across the track.'],

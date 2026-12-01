@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
-  var VIEWS = ['setup', 'results', 'pc', 'history', 'about'];
+  var VIEWS = ['setup', 'results', 'pc', 'apps', 'history', 'about'];
   var GOAL_NOTE = {
     smooth: 'Smoothness: hold your target frame rate almost all the time, even if that costs some looks.',
     balanced: 'Balanced: a steady frame rate, keeping what looks good.',
@@ -39,6 +39,8 @@
     $('stepNotes').hidden = $('notesPanel').hidden;
     $('resultsEmpty').hidden = hasResult;
     $('historyEmpty').hidden = !$('historyPanel').hidden;
+
+    if (window.TunerApps && window.TunerApps.chip && !$('view-apps').hidden) { window.TunerApps.chip(); return; }
 
     // Sidebar status chip: capture state when the Windows app is driving, otherwise readiness.
     if (!window.TunerHost || !window.TunerHost.phase) {

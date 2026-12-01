@@ -2,9 +2,9 @@
 
 Capture a few laps with PresentMon, and Dialed reads your simulator's graphics settings and tells you which ones to
 change first for a smoother frame rate. It is rules-based (no AI at run time), remembers what you changed each round,
-and can revert changes that did not help. VR is supported for iRacing only, tested on a Pimax Dream Air.
+and can revert changes that did not help. App Analyser measures what overlays and other programs cost you. VR is supported for iRacing only, tested on a Pimax Dream Air.
 
-Supported: iRacing, Le Mans Ultimate, Automobilista 2, Assetto Corsa (the original, including Custom Shaders Patch settings), Assetto Corsa Competizione, Assetto Corsa EVO, RaceRoom, Project Motor Racing and Assetto Corsa Rally. BeamNG.drive is built and shown as "Coming soon"; it arrives as a fast follow update once tested.
+Supported: iRacing, Le Mans Ultimate, Automobilista 2, Assetto Corsa (the original, including Custom Shaders Patch settings), Assetto Corsa Competizione, Assetto Corsa EVO, RaceRoom, Project Motor Racing, Assetto Corsa Rally, BeamNG.drive and rFactor 2.
 
 ## Using it
 1. Open Dialed **before** you start the sim (it asks for administrator rights; a prompt during a full-screen game can freeze it).
@@ -25,6 +25,7 @@ See `THIRD_PARTY_NOTICES.md` for included components.
 
 ## What it does beyond the settings list
 
+- **App Analyser:** which sim programs are running, what each uses while you capture, and a closed-then-open test of what one costs in frame rate. It only reads; it never closes or changes another program.
 - **PC check:** memory speed against its rating (XMP/EXPO), power plan, screen refresh rates, screens on the built-in graphics, graphics card link and Resizable BAR (NVIDIA), driver age, Windows gaming settings and storage. Rules only, nothing is changed.
 - **Frame times:** each capture drawn over time with the stutters marked and explained.
 - **Your setup:** screen sync, streaming, and settings Dialed must never change or never turn up.

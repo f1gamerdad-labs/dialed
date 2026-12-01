@@ -10,6 +10,7 @@
   var tAC = isNode ? require('./settings-table-ac.js') : root.SETTINGS_TABLE_AC;
   var tACC = isNode ? require('./settings-table-acc.js') : root.SETTINGS_TABLE_ACC;
   var tBEAMNG = isNode ? require('./settings-table-beamng.js') : root.SETTINGS_TABLE_BEAMNG;
+  var tRF2 = isNode ? require('./settings-table-rf2.js') : root.SETTINGS_TABLE_RF2;
   var tPMR = isNode ? require('./settings-table-pmr.js') : root.SETTINGS_TABLE_PMR;
   var tRR = isNode ? require('./settings-table-raceroom.js') : root.SETTINGS_TABLE_RACEROOM;
   var tEVO = isNode ? require('./settings-table-evo.js') : root.SETTINGS_TABLE_EVO;
@@ -438,15 +439,21 @@
       hint: 'In %LOCALAPPDATA%\\BeamNG\\BeamNG.drive\\current\\settings. (Not the one in the cloud folder.)',
       sections: ['BeamNG'],
       match: function (n) { return /^settings\.json$/i.test(n); },
-      parse: function (t) { return core.parseBeamngJson(t, tBEAMNG.words); },
-      patch: function (t, changes) { return core.patchBeamngJson(t, changes, tBEAMNG.words); }
+      parse: function (t) { return core.parseBeamngJson(t, tBEAMNG); },
+      patch: function (t, changes) { return core.patchBeamngJson(t, changes, tBEAMNG); }
     }],
     modes: [{ id: 'driving', label: 'Driving', section: 'BeamNG', hint: 'Capture while driving, ideally on a busy map with traffic. BeamNG uses the same graphics settings for replays.' }],
     isVrFile: function () { return false; },
     note: '<b>BeamNG uses one set of graphics settings.</b> The levels and the processor/graphics-card/memory cost of each setting come from BeamNG\'s own option descriptions. ' +
-      'Applying a change sets BeamNG\'s overall quality preset to Custom, the same as changing a slider in the game. Dialed never raises Lighting or Shadows to Ultra, which BeamNG marks as experimental.',
+      'Applying a change sets BeamNG\'s overall quality preset to Custom, the same as changing a setting in the game. Your display, resolution, anti-aliasing and upscaling, V-sync, frame limits and motion blur are never touched. Dialed never raises Lighting or Shadows.',
     scopeLine: function () { return 'BeamNG has one set of graphics settings, so every change below applies everywhere in the game.'; },
     scopeOf: function () { return 'Changes the whole game'; },
+    // ambient occlusion and screen space reflections each have an on/off switch beside the quality word
+    expandChanges: function (changes) {
+      var pair = { PostFXSSAOGeneralQuality: 'PostFXSSAOGeneralEnabled', PostFXSSRQuality: 'PostFXSSREnabled' }, out = changes.slice();
+      changes.forEach(function (c) { if (pair[c.key]) out.push({ section: 'BeamNG', key: pair[c.key], to: c.to > 0 ? 1 : 0 }); });
+      return out;
+    },
     capInfo: beamngCapInfo,
     scenarios: [
       '<b>West Coast, USA</b> downtown with <b>traffic switched on</b>: lots of AI cars, buildings and lights.',
@@ -498,16 +505,55 @@
     requiredFiles: ['main']
   };
 
+  // ---------- rFactor 2: two files, kept the same way as Le Mans Ultimate (same engine family) ----------
+  var rf2 = {
+    id: 'rf2', name: 'rFactor 2', short: 'rF2',
+    process: 'rFactor2.exe',
+    steamAppId: '365960',
+    table: tRF2,
+    files: [
+      {
+        id: 'video', name: 'Config_DX11.ini', label: 'rF2 video settings', rel: 'UserData\\Config_DX11.ini',
+        hint: 'In the rFactor 2 folder under UserData. (Not the _VR one.)',
+        sections: ['COMPONENTS'],
+        match: function (n) { return /^Config_DX11\.ini$/i.test(n); },
+        parse: function (t) { return core.parseLmuIni(t); },
+        patch: function (t, changes, section) { return core.patchLmuIni(t, changes, section); }
+      },
+      {
+        id: 'graphics', name: 'player.JSON', label: 'rF2 graphics options', rel: 'UserData\\player\\player.JSON',
+        hint: 'In the rFactor 2 folder under UserData\\player.',
+        sections: ['Graphic Options'],
+        match: function (n) { return /^player\.json$/i.test(n); },
+        parse: function (t) { return core.parseLmuJson(t); },
+        patch: function (t, changes, section) { return core.patchLmuJson(t, changes, section); }
+      }
+    ],
+    modes: [{ id: 'driving', label: 'Driving', section: 'Graphic Options', hint: 'Capture while driving on track. rF2 uses the same graphics settings for replays.' }],
+    isVrFile: function (n) { return /_VR/i.test(n); },
+    note: '<b>rF2 uses one set of graphics settings for driving and replays.</b> Display mode, resolution, refresh rate, V-sync, FSAA, FXAA, motion blur, stabilize horizon, live TV displays and the showroom are never touched.',
+    scopeLine: function () { return 'rF2 has one set of graphics settings, so every change below applies to both driving and replays.'; },
+    scopeOf: function () { return 'Changes driving and replays'; },
+    capInfo: lmuCapInfo,
+    scenarios: [
+      '<b>A full grid at a busy circuit</b>, capturing the first lap from the same grid slot.',
+      '<b>Rain or night</b> if your content supports it: the heaviest conditions.',
+      'Use the <b>same track, car and AI field</b> every time.'
+    ],
+    captureHint: 'Capture 60 seconds on track with a full field, same track and car each time. On a long track, choose 120 or 150 seconds so the capture covers a whole lap.',
+    requiredFiles: ['video', 'graphics']
+  };
+
   // Planned but not built yet: a tile only, with no settings table or files.
   var PLANNED = 'It is planned, and arrives in a later update.';
-  var ats = soon('ats', 'American Truck Simulator', 'ATS', PLANNED), rf2 = soon('rf2', 'rFactor 2', 'rF2', PLANNED);
+  var ats = soon('ats', 'American Truck Simulator', 'ATS', PLANNED);
 
   var SIMS = { iracing: iracing, lmu: lmu, ams2: ams2, ac: ac, acc: acc, acevo: acevo, raceroom: raceroom, pmr: pmr, beamng: beamng, acrally: acrally, ats: ats, rf2: rf2 };
   var ORDER = ['iracing', 'lmu', 'ams2', 'ac', 'acc', 'acevo', 'raceroom', 'pmr', 'beamng', 'acrally', 'ats', 'rf2'];
 
   // First release: only these sims are switched on. The others are built and tested but shown as "Coming soon" until they ship as fast follows.
   // To release one, add its id here (the picker, capture following and the website all read comingSoon).
-  var LIVE = ['iracing', 'lmu', 'ams2', 'ac', 'acc', 'acevo', 'raceroom', 'pmr', 'acrally'];
+  var LIVE = ['iracing', 'lmu', 'ams2', 'ac', 'acc', 'acevo', 'raceroom', 'pmr', 'acrally', 'beamng', 'rf2'];
   ORDER.forEach(function (id) {
     if (LIVE.indexOf(id) < 0) { SIMS[id].comingSoon = true; SIMS[id].reason = SIMS[id].reason || 'It is built and being tested, and arrives in a fast follow update.'; }
   });

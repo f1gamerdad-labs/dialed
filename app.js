@@ -256,6 +256,7 @@
     var b = prev.baseline, h = '<h2>Last round (round ' + (prev.no || prev.id) + '): how it went</h2>';
     if (a.delta) {
       var v = VERDICT[a.verdict];
+      if (a.otherGain) v = [v[0], v[1], 'Your 1% lows barely moved, but other numbers improved.'];
       h += '<p style="margin:0 0 12px"><b class="' + v[1] + '">' + v[0] + '.</b> ' + v[2] + '</p><div class="tiles">' +
         tile('1% low FPS', Math.round(b.low1) + ' &rarr; ' + Math.round(m.low1), '', fmtDelta(a.delta.low1, true, 0)) +
         tile('Average FPS', Math.round(b.avgFps) + ' &rarr; ' + Math.round(m.avgFps), '', fmtDelta(a.delta.avgFps, true, 0)) +
@@ -319,7 +320,7 @@
     var ctxHistory = historyFor(sim.id, section);
     if (prev && a && a.verdict) {
       var key = prev.at;
-      ctxHistory = ctxHistory.map(function (h) { return h.at === key ? Object.assign({}, h, { result: { verdict: a.verdict } }) : h; });
+      ctxHistory = ctxHistory.map(function (h) { return h.at === key ? Object.assign({}, h, { result: { verdict: a.verdict, otherGain: a.otherGain } }) : h; });
     }
     var r = core.recommend(m, d, state.ini, tableOf(sim), section, { history: ctxHistory, prefs: prefs });
     state.result = { m: m, d: d, r: r, goal: goal, names: names, section: section, sim: sim.id };
@@ -479,7 +480,7 @@
       var hist = Store.load(), pi = pendingIndex(hist, sim.id, res.section);
       if (pi >= 0) {
         if (a && !a.sameCaptures) { // close the previous round with what we measured
-          hist[pi].result = { verdict: a.verdict, low1: res.m.low1, avgFps: res.m.avgFps, at: new Date().toISOString() };
+          hist[pi].result = { verdict: a.verdict, otherGain: a.otherGain, low1: res.m.low1, avgFps: res.m.avgFps, at: new Date().toISOString() };
         } else if (a && a.sameCaptures) { // re-analysis before any new capture: replace, don't stack
           hist.splice(pi, 1);
         }
@@ -508,7 +509,7 @@
     });
   }
 
-  var EMPTY_TEXT = 'Nothing to show yet. Add a capture and your settings file in Setup, then press Analyse.';
+  var EMPTY_TEXT = 'Nothing to show yet. Add a capture and your settings file in Graphics setup, then press Analyse.';
   function resetResults(msg) {
     state.result = null; state.assess = null; state.rows = [];
     $('results').hidden = true; $('lastRound').hidden = true;

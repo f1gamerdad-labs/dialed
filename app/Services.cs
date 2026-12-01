@@ -151,7 +151,9 @@ sealed class Settings
     public int CaptureSeconds { get; set; } = 60;
     public static readonly int[] CaptureLengths = { 60, 120, 150 };
     public static int ValidCaptureSeconds(int s) => Array.IndexOf(CaptureLengths, s) >= 0 ? s : 60;
+    /// <summary>Seconds between asking for a capture and recording: 10 (normal), 3, or 0 (start instantly). Anything else reads as 10.</summary>
     public int Countdown { get; set; } = 10;
+    public static int ValidCountdown(int s) => s == 0 || s == 3 ? s : 10;
     public string? LastIni { get; set; }
     public string? LastSim { get; set; }
     /// <summary>Look for page updates when the app opens (and every few hours). Contacts only the project's GitHub releases.</summary>
@@ -281,7 +283,7 @@ sealed record SimDef(string Id, string Name, string Process, string? SteamAppId,
     public string[] CompanionNames => Companion == null ? Array.Empty<string>() : Companion.Split('|', StringSplitOptions.RemoveEmptyEntries);
     // First release ships iRacing and Le Mans Ultimate; the rest wait as "Coming soon" (the self-tests point sims at fixture folders, so they stay switched on there).
     // --enable-sims=ams2 is a tester switch: it unlocks the named sims on this PC only (never set by the installer or shortcuts).
-    public bool ComingSoon => Reason != null || (Id != "iracing" && Id != "lmu" && Id != "ams2" && Id != "ac" && Id != "acc" && Id != "raceroom" && Id != "acevo" && Id != "acrally" && Id != "pmr" && Paths.SimOverrides.Count == 0 && !Paths.EnabledSims.Contains(Id));
+    public bool ComingSoon => Reason != null || (Id != "iracing" && Id != "lmu" && Id != "ams2" && Id != "ac" && Id != "acc" && Id != "raceroom" && Id != "acevo" && Id != "acrally" && Id != "pmr" && Id != "beamng" && Id != "rf2" && Paths.SimOverrides.Count == 0 && !Paths.EnabledSims.Contains(Id));
     public string[] ProcessNames => Process.Split('|', StringSplitOptions.RemoveEmptyEntries);
 }
 
@@ -341,7 +343,14 @@ static class SimService
     // Backups sit in %LOCALAPPDATA%\acr\Dialed Backups, outside the game's own Saved folder.
     public static readonly SimDef AcRally = new("acrally", "Assetto Corsa Rally", "acr", "3917090", "Assetto Corsa Rally",
         Paths.BackupsFolderName, new[] { new SimFile("main", "PlayerDataSaveSlot.sav", @"Saved\SaveGames\PlayerDataSaveSlot.sav") }, LocalRel: "acr");
-    public static readonly SimDef[] All = { IRacing, Lmu, Ams2, Ac, Acc, AcEvo, RaceRoom, Pmr, BeamNg, AcRally };
+    // rFactor 2: the same two-file layout as Le Mans Ultimate, inside the game's Steam folder.
+    public static readonly SimDef Rf2 = new("rf2", "rFactor 2", "rFactor2", "365960", "rFactor 2",
+        @"UserData\" + Paths.BackupsFolderName, new[]
+        {
+            new SimFile("video", "Config_DX11.ini", @"UserData\Config_DX11.ini"),
+            new SimFile("graphics", "player.JSON", @"UserData\player\player.JSON"),
+        });
+    public static readonly SimDef[] All = { IRacing, Lmu, Ams2, Ac, Acc, AcEvo, RaceRoom, Pmr, BeamNg, AcRally, Rf2 };
     public static SimDef? ById(string? id) => All.FirstOrDefault(s => s.Id == id);
 
     // Game files are not guaranteed UTF-8; Latin-1 round-trips every byte unchanged.
@@ -875,7 +884,7 @@ static class Busy
     }
 }
 
-sealed record CaptureResult(string Name, string Path, string Text, double VramUsedBytes, long VramTotalBytes, string[] Busy);
+sealed record CaptureResult(string Name, string Path, string Text, double VramUsedBytes, long VramTotalBytes, string[] Busy, object? Apps = null);
 
 /// <summary>
 /// Spoken cues for a capture, from short WAV files in assets\sounds (announce, 3, 2, 1, start, done, cancel, error). Any clip that is missing
@@ -927,10 +936,10 @@ static class CaptureService
     /// <summary>Several beeps one after another (a single background task, so they never overlap).</summary>
     public static void BeepSeq(params (int freq, int ms)[] notes) => Task.Run(() => { foreach (var n in notes) { try { Console.Beep(n.freq, n.ms); } catch { /* no sound device */ } } });
 
-    public static async Task<CaptureResult> RunAsync(SimDef sim, int seconds, int countdown, Action<object> report, CancellationToken ct)
+    public static async Task<CaptureResult> RunAsync(SimDef sim, int seconds, int countdown, Action<object> report, CancellationToken ct, AppDef[]? watch = null)
     {
         if (!File.Exists(Paths.PresentMon)) throw new FileNotFoundException("The capture engine is missing from the app folder (tools\\PresentMon.exe). Reinstall the app.");
-        var simProc = sim.ProcessNames.SelectMany(n => Process.GetProcessesByName(n)).FirstOrDefault()
+        var simProc = sim.ProcessNames.SelectMany(n => Process.GetProcessesByName(n)).OrderByDescending(p => p.WorkingSet64).FirstOrDefault()
             ?? throw new InvalidOperationException($"{sim.Name} is not running. Start the sim and get on track first.");
 
         var busy = Busy.Running();
@@ -964,6 +973,7 @@ static class CaptureService
         if (!SoundPack.Play("start")) Beep(988, 400);
 
         using var vram = new Vram.Sampler(simProc.Id);
+        var usage = watch is { Length: > 0 } ? new AppUsage.Sampler(watch, sim.ProcessNames) : null;   // App Analyser only
         var sw = Stopwatch.StartNew();
         try
         {
@@ -978,10 +988,12 @@ static class CaptureService
         }
         catch (OperationCanceledException)
         {
+            if (usage != null) await usage.StopAsync();
             try { if (!proc.HasExited) proc.Kill(true); } catch { }
             try { File.Delete(path); } catch { }
             throw;
         }
+        var apps = usage != null ? await usage.StopAsync() : null;
         if (!SoundPack.Play("done")) { Beep(988, 150); await Task.Delay(250, CancellationToken.None); Beep(988, 150); }
 
         if (proc.ExitCode != 0 || !File.Exists(path) || new FileInfo(path).Length < 200)
@@ -989,6 +1001,6 @@ static class CaptureService
             Paths.Log_($"capture failed exit={proc.ExitCode}: {err}");
             throw new InvalidOperationException($"The capture did not record anything. Make sure {sim.Name} is on track and showing frames, then try again.");
         }
-        return new CaptureResult(name, path, await File.ReadAllTextAsync(path, CancellationToken.None), vram.MaxBytes, Vram.TotalBytes(), Busy.Running());
+        return new CaptureResult(name, path, await File.ReadAllTextAsync(path, CancellationToken.None), vram.MaxBytes, Vram.TotalBytes(), Busy.Running(), apps);
     }
 }
