@@ -32,6 +32,7 @@ public sealed class MainForm : Form
         Paths.DataOverride = Arg("--data");
         if (Arg("--enable-sims") is { } en) foreach (var id in en.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) Paths.EnabledSims.Add(id);
         Paths.Ensure();
+        deck = DeckConfig.Load();
         settings = Settings.Load();
         SoundPack.UseVoice = settings.CueVoice;
         Paths.Log_($"start: Dialed host {UpdateService.HostVersion}, page {UpdateService.CurrentVersion()}, Windows {Environment.OSVersion.Version}");
@@ -439,6 +440,178 @@ public sealed class MainForm : Form
         if (InvokeRequired) BeginInvoke(send); else send();
     }
 
+    // ---------- Stream Deck wizard ----------
+    DeckConfig deck = new();   // loaded in the constructor, once the data folder is known (a field initialiser runs before --data is read)
+    CancellationTokenSource? deckRevert;
+    bool deckChecked;
+    void StopDeckRevert() { try { deckRevert?.Cancel(); } catch { /* already finished */ } deckRevert = null; }
+    static string StreamDeckFolder => Path.Combine(Paths.DialedDocs, "Stream Deck");
+
+    object DeckState()
+    {
+        deck = DeckConfig.Load();   // a button press changes the saved setup too (which iRacing mode is in use), so it is read fresh
+        var screens = Displays.List();
+        var (changed, missing) = DeckChecks.Drift(deck.Normal, screens);
+        var ui = DeckSoftware.IRacingUi(deck.IRacingUiPath);
+        return new
+    {
+        type = "deckState",
+        screens = screens.Select(s => new { id = s.Id, name = s.Name, attached = s.Attached, primary = s.Primary, headset = s.Headset, x = s.X, y = s.Y, w = s.W, h = s.H, hz = s.Hz }).ToArray(),
+        surround = DeckChecks.IsSurround(screens), changedScreens = changed, missingScreens = missing,
+        installProblem = DeckChecks.InstallProblem(Application.ExecutablePath, Paths.DataOverride != null),
+        launcher = new { found = ui != null, path = ui ?? "" }, currentMode = deck.CurrentMode,
+        hasLayout = deck.Normal.Count > 0, layoutScreens = deck.Normal.Count, layoutSaved = deck.LayoutSaved,
+        vrKeep = deck.VrKeep, driveKeep = deck.DriveKeep, replayKeep = deck.ReplayKeep,
+        headsets = DeckSoftware.Headsets().Select(h => new { name = h.Name, path = h.Path }).ToArray(), headset = new { name = deck.HeadsetName, path = deck.HeadsetPath },
+        steamVr = DeckSoftware.SteamVrInstalled(), useSteamVr = deck.UseSteamVr, openIRacing = deck.OpenIRacing, sd = SdInfo(),
+        profiles = deck.Profiles, iracingRunning = SimService.IsRunning(SimService.IRacing), iracingUi = ui != null,
+        models = DeckProfile.All().Select(m => new { id = m.Id, label = m.Label, keys = m.Cols * m.Rows }).ToArray(), model = deck.Model, buttons = deck.Buttons,
+    };
+    }
+
+    object SdInfo()
+    {
+        var s = DeckSoftware.StreamDeck(deck.Model);
+        int.TryParse(s.Version.Split('.')[0], out var major);
+        return new { installed = s.Installed, running = s.Running, models = s.Models, version = s.Version, oldVersion = s.Version.Length > 0 && major < 7, unknownModels = s.UnknownModels, profileExists = s.ProfileExists };
+    }
+
+    static List<string> Strings(JsonElement r, string name) =>
+        r.TryGetProperty(name, out var p) && p.ValueKind == JsonValueKind.Array ? p.EnumerateArray().Select(e => e.GetString() ?? "").Where(s => s.Length > 0).ToList() : new();
+
+    void HandleDeck(string type, JsonElement r)
+    {
+        switch (type)
+        {
+            case "deckKeep": StopDeckRevert(); break;
+            case "deckProgress": _ = Task.Run(() => Post(new { type = "deckProgress", profileSeen = DeckProfile.Installed(DeckProfile.ProfileName, deck.Model, DateTime.TryParse(deck.ProfileCreated, out var madeAt) ? madeAt : DateTime.MaxValue), results = DeckResults.ReadAll(), since = deck.ProfileCreated })); break;
+            case "deckPickLauncher":
+            {
+                using var dlg = new OpenFileDialog { Title = "Choose iRacingUI.exe", Filter = "iRacing launcher (iRacingUI.exe)|iRacingUI.exe|Programs (*.exe)|*.exe", CheckFileExists = true };
+                if (dlg.ShowDialog(this) == DialogResult.OK) { deck = DeckConfig.Load(); deck.IRacingUiPath = dlg.FileName; deck.Save(); Post(new { type = "deckLauncher", path = dlg.FileName }); }
+                break;
+            }
+            case "deckState": _ = Task.Run(() => Post(DeckState())); break;
+            case "deckSoftware": _ = Task.Run(() => Post(new { type = "deckSoftware", sd = SdInfo() })); break;   // asked every few seconds while the screen is open
+            case "deckOpenSd":
+            {
+                var app = DeckSoftware.StreamDeck();
+                if (app.Path.Length > 0 && !app.Running) Unelevated.OpenTarget(app.Path);
+                break;
+            }
+            case "deckSetup":
+                deck = DeckConfig.Load();
+                deck.VrKeep = Strings(r, "vrKeep"); deck.ReplayKeep = Strings(r, "replayKeep"); deck.DriveKeep = Strings(r, "driveKeep");
+                deck.HeadsetName = r.TryGetProperty("headsetName", out var hn) ? hn.GetString() ?? "" : deck.HeadsetName;
+                deck.HeadsetPath = r.TryGetProperty("headsetPath", out var hp) ? hp.GetString() ?? "" : deck.HeadsetPath;
+                if (deck.HeadsetPath.Length > 0 && !deck.HeadsetPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) deck.HeadsetPath = "";
+                deck.UseSteamVr = r.TryGetProperty("useSteamVr", out var us) && us.ValueKind == JsonValueKind.True;
+                deck.OpenIRacing = !r.TryGetProperty("openIRacing", out var oi) || oi.ValueKind != JsonValueKind.False;
+                if (r.TryGetProperty("model", out var md) && DeckProfile.All().Any(m => m.Id == md.GetString())) deck.Model = md.GetString()!;
+                deck.Buttons = Strings(r, "buttons").Where(b => DeckActions.Verbs.Contains(b)).ToList();
+                deck.Save();
+                break;
+            case "deckSaveLayout":
+                _ = Task.Run(() =>
+                {
+                    var snap = Displays.Snapshot();
+                    if (snap.Count == 0) { Post(new { type = "deckLayoutSaved", ok = false, message = "Dialed could not read your screens." }); return; }
+                    deck.Normal = snap; deck.LayoutSaved = DateTime.Now.ToString("d MMM HH:mm");
+                    var ids = snap.Select(m => m.Id).ToHashSet();
+                    deck.VrKeep = deck.VrKeep.Where(ids.Contains).ToList(); deck.ReplayKeep = deck.ReplayKeep.Where(ids.Contains).ToList(); deck.DriveKeep = deck.DriveKeep.Where(ids.Contains).ToList();
+                    var main = snap.FirstOrDefault(m => m.Primary) ?? snap[0];
+                    if (deck.VrKeep.Count == 0) deck.VrKeep = new() { main.Id };
+                    if (deck.ReplayKeep.Count == 0) deck.ReplayKeep = new() { main.Id };
+                    if (deck.DriveKeep.Count == 0) deck.DriveKeep = snap.Select(m => m.Id).ToList();
+                    deck.Save();
+                    Paths.Log_("stream deck: saved normal layout of " + snap.Count + " screens");
+                    Post(new { type = "deckLayoutSaved", ok = true, count = snap.Count, vrKeep = deck.VrKeep, driveKeep = deck.DriveKeep, replayKeep = deck.ReplayKeep });
+                });
+                break;
+            case "deckSaveProfile":
+            {
+                var name = r.GetProperty("name").GetString() ?? "";
+                if (name != "driving" && name != "vr" && name != "replay") break;
+                if (SimService.IsRunning(SimService.IRacing)) { Post(new { type = "deckProfileSaved", name, ok = false, message = "Close iRacing first. It writes its settings when it closes, so Dialed would save the old ones." }); break; }
+                var live = Path.Combine(Paths.IRacingDocs, name == "vr" ? "rendererDX11OpenXR.ini" : "rendererDX11Monitor.ini");
+                if (!File.Exists(live)) { Post(new { type = "deckProfileSaved", name, ok = false, message = Path.GetFileName(live) + " was not found. Start iRacing once" + (name == "vr" ? " in VR" : "") + " so it creates it." }); break; }
+                Directory.CreateDirectory(DeckConfig.ProfilesDir);
+                File.Copy(live, DeckActions.ProfileFile(name), true);
+                deck.Profiles[name] = DateTime.Now.ToString("d MMM HH:mm"); deck.Save();
+                Paths.Log_("stream deck: saved " + name + " iRacing settings");
+                Post(new { type = "deckProfileSaved", name, ok = true, when = deck.Profiles[name] });
+                break;
+            }
+            case "deckPick":
+            {
+                using var dlg = new OpenFileDialog { Title = "Choose your headset program", Filter = "Programs (*.exe)|*.exe", CheckFileExists = true };
+                if (dlg.ShowDialog(this) == DialogResult.OK) Post(new { type = "deckPicked", name = Path.GetFileNameWithoutExtension(dlg.FileName), path = dlg.FileName });
+                break;
+            }
+            case "deckRun":
+            {
+                var verb = r.GetProperty("verb").GetString() ?? "";
+                if (!DeckActions.Verbs.Contains(verb)) break;
+                var tried = r.TryGetProperty("tryit", out var ti) && ti.ValueKind == JsonValueKind.True && verb == "vr-on";
+                if (verb == "vr-off") StopDeckRevert();
+                _ = Task.Run(async () =>
+                {
+                    var res = await DeckActions.RunAsync(verb, deck);
+                    Post(new { type = "deckRan", verb, ok = res.ok, message = res.message });
+                    if (!tried || !res.ok) return;
+                    StopDeckRevert();
+                    var cts = deckRevert = new CancellationTokenSource();
+                    try { await Task.Delay(20000, cts.Token); }
+                    catch (OperationCanceledException) { return; }
+                    Paths.Log_("stream deck: the screens were not kept, putting them back");
+                    DeckActions.RunAsync("vr-off", deck).GetAwaiter().GetResult();
+                    Post(new { type = "deckReverted" });
+                });
+                break;
+            }
+            case "deckCreate":
+            {
+                var verbs = Strings(r, "buttons").Where(b => DeckActions.Verbs.Contains(b)).ToList();
+                var model = r.TryGetProperty("model", out var m2) ? m2.GetString() ?? "" : "";
+                if (!DeckSoftware.StreamDeck().Installed) { Post(new { type = "deckCreated", ok = false, message = "Stream Deck is not installed yet. Install it from Elgato, open it, then try again." }); break; }
+                if (verbs.Count == 0 || !DeckProfile.All().Any(m => m.Id == model)) { Post(new { type = "deckCreated", ok = false, message = "Choose at least one button and your Stream Deck model." }); break; }
+                deck.Model = model; deck.Buttons = verbs; deck.Save();
+                _ = Task.Run(() =>
+                {
+                    try
+                    {
+                        var tasks = DeckTasks.Install(verbs, Application.ExecutablePath);
+                        if (!tasks.ok) { Post(new { type = "deckCreated", ok = false, message = tasks.message }); return; }
+                        DeckResults.Clear(); deck.ProfileCreated = DateTime.Now.ToString("o"); deck.Save();
+                        var launchers = DeckProfile.WriteLaunchers(verbs, DeckProfile.LauncherDir());
+                        var made = DeckProfile.Create(model, verbs, launchers, deck.HeadsetName, StreamDeckFolder);
+                        Paths.Log_("stream deck: profile written for " + model + " with " + verbs.Count + " buttons");
+                        Post(new { type = "deckCreated", ok = true, path = made.path, folder = StreamDeckFolder, dropped = made.dropped });
+                    }
+                    catch (Exception ex) { Paths.Log_("stream deck profile failed: " + ex); Post(new { type = "deckCreated", ok = false, message = ex.Message }); }
+                });
+                break;
+            }
+            case "deckOpen": // the folder, or the profile file (which Stream Deck imports), always as the normal desktop user
+            {
+                var path = r.TryGetProperty("path", out var pp) ? pp.GetString() ?? "" : "";
+                var full = Path.GetFullPath(path.Length > 0 ? path : StreamDeckFolder);
+                if (full.StartsWith(StreamDeckFolder, StringComparison.OrdinalIgnoreCase) && (Directory.Exists(full) || File.Exists(full) && full.EndsWith(".streamDeckProfile", StringComparison.OrdinalIgnoreCase)))
+                    Unelevated.OpenTarget(full);
+                break;
+            }
+            case "deckRemove":
+                _ = Task.Run(() =>
+                {
+                    DeckTasks.RemoveAll();
+                    foreach (var d in new[] { Path.Combine(StreamDeckFolder, "buttons"), DeckProfile.LauncherDir() })
+                        try { if (Directory.Exists(d)) foreach (var f in Directory.GetFiles(d).Where(f => DeckActions.Verbs.Contains(Path.GetFileNameWithoutExtension(f)))) File.Delete(f); } catch { /* left in place */ }
+                    Post(new { type = "deckRemoved" });
+                });
+                break;
+        }
+    }
+
     // ---------- page updates ----------
     /// <summary>True while something is going on that an update must not interrupt: a capture, or a running game (or its launcher, such as Content Manager).</summary>
     bool UpdateWouldInterrupt() => capture != null || SimService.All.Any(SimService.Holds);
@@ -620,12 +793,13 @@ public sealed class MainForm : Form
             switch (r.GetProperty("type").GetString())
             {
                 case "hello":
+                    if (!deckChecked) { deckChecked = true; _ = Task.Run(() => DeckTasks.KeepCurrent(deck, Application.ExecutablePath)); }
                     Post(new
                     {
                         type = "hello", appVersion = new { content = UpdateService.CurrentVersion(), host = UpdateService.HostVersion },
                         updates = new { configured = UpdateService.Configured, auto = settings.AutoUpdateCheck, autoInstall = settings.AutoInstall, canRevert = UpdateService.CanRevert },
                         hotkey = HotkeyInfo(), hotkeyError = hotkeyStatus, iniDir = Paths.IRacingDocs,
-                        ini = IniService.List(), lastIni = settings.LastIni, seconds = Settings.ValidCaptureSeconds(settings.CaptureSeconds), countdown = Settings.ValidCountdown(settings.Countdown), countdownChoice = true, appAnalyser = true,
+                        ini = IniService.List(), lastIni = settings.LastIni, seconds = Settings.ValidCaptureSeconds(settings.CaptureSeconds), countdown = Settings.ValidCountdown(settings.Countdown), countdownChoice = true, appAnalyser = true, streamDeck = true,
                         cueVoice = settings.CueVoice, voiceClips = SoundPack.ClipsExist(), screenHz = PcCheck.PrimaryRefresh(),
                         tray = new { mode = settings.TrayMode, hideOnCapture = settings.HideOnCapture, notify = settings.NotifyOnCapture },
                         elevated = Unelevated.IsElevated(), docsDir = Paths.DialedDocs,
@@ -739,6 +913,9 @@ public sealed class MainForm : Form
                     _ = Task.Run(() => Post(new { type = "appScan", running = AppUsage.Running(defs) }));
                     break;
                 }
+                case "deckProgress": case "deckPickLauncher": case "deckKeep": case "deckState": case "deckSoftware": case "deckOpenSd": case "deckSetup": case "deckSaveLayout": case "deckSaveProfile": case "deckPick": case "deckRun": case "deckCreate": case "deckRemove": case "deckOpen":
+                    HandleDeck(r.GetProperty("type").GetString() ?? "", r);
+                    break;
                 case "busyCheck":
                     Post(new { type = "busy", busy = Busy.Running(), running = SimService.RunningMap(), holding = SimService.HoldingMap() });
                     break;
@@ -888,6 +1065,103 @@ public sealed class MainForm : Form
                     && u.RootElement.GetProperty("apps")[0].GetProperty("memoryMB").GetDouble() > 10 && u.RootElement.GetProperty("pcCpu").GetDouble() is > 0 and <= 100;
                 Check("Apps: records what a program used", sane, usageJson);
             }
+
+            // ----- Stream Deck buttons: nothing here changes a screen, closes a program or touches iRacing -----
+            Check("Deck: the display structure matches Windows' (220 bytes)", Displays.ModeSize == 220, Displays.ModeSize.ToString());
+            var shown = Displays.List();
+            Check("Deck: lists the connected screens", shown.Count(s => s.Attached && s.W > 0) >= Math.Min(1, SystemInformation.MonitorCount) && shown.All(s => s.Id.Length > 0 && s.Name.Length > 0),
+                string.Join("; ", shown.Select(s => $"{s.Name} {s.W}x{s.H}@{s.Hz} {(s.Attached ? "on" : "off")}")));
+            // a Stream Deck setup saved in the data folder is still there after Dialed restarts (the folder comes from --data in these runs)
+            var seededDeck = Path.Combine(Paths.Data, "deck.json");
+            Check("Deck: the saved setup is read from the data folder at start", !File.Exists(seededDeck) || deck.Normal.Count > 0, File.Exists(seededDeck) ? deck.Normal.Count + " screens loaded" : "nothing saved");
+            var sdApp = DeckSoftware.StreamDeck();
+            Check("Deck: finds the Stream Deck software without error", sdApp.Running ? sdApp.Installed : true, $"installed {sdApp.Installed}, open {sdApp.Running}, decks: {string.Join(",", sdApp.Models)}");
+            Check("Deck: choosing no screens, or none that exist, changes nothing", !Displays.Keep(new string[0], new()).ok && !Displays.Keep(new[] { "no-such-screen" }, new()).ok);
+            Check("Deck: a button with nothing set up says so instead of acting", !DeckActions.RunAsync("headset-open", new DeckConfig()).GetAwaiter().GetResult().ok
+                && !DeckActions.RunAsync("vr-on", new DeckConfig()).GetAwaiter().GetResult().ok && !DeckActions.RunAsync("iracing-driving", new DeckConfig()).GetAwaiter().GetResult().ok
+                && !DeckActions.RunAsync("no-such-button", new DeckConfig()).GetAwaiter().GetResult().ok);
+            var taskXml = new System.Xml.XmlDocument(); taskXml.LoadXml(DeckTasks.Xml("vr-on", @"C:\Program Files\Dialed & Co\Dialed.exe", "S-1-5-21-1"));
+            Check("Deck: the scheduled task is valid, runs with the highest rights and passes the button name",
+                taskXml.OuterXml.Contains("HighestAvailable") && taskXml.OuterXml.Contains("--deck vr-on") && taskXml.OuterXml.Contains("Dialed &amp; Co"));
+            // the file swap the iRacing buttons do, with three different sets so a wrong file or a wrong target shows up
+            var swapDir = Path.Combine(Path.GetTempPath(), "dialed-deck-swap-" + Environment.ProcessId);
+            try
+            {
+                var sd = Path.Combine(swapDir, "docs"); var sb = Path.Combine(swapDir, "backups"); var sets = Path.Combine(swapDir, "sets"); Directory.CreateDirectory(sd); Directory.CreateDirectory(sets);
+                string Live(string n) => File.ReadAllText(Path.Combine(sd, n));
+                string Set(string n) => File.ReadAllText(Path.Combine(sets, n + ".ini"));
+                string Bak(string p) => p.Length > 0 ? File.ReadAllText(p) : "(none)";
+                File.WriteAllText(Path.Combine(sd, "rendererDX11Monitor.ini"), "ORIGINAL-MONITOR"); File.WriteAllText(Path.Combine(sd, "rendererDX11OpenXR.ini"), "ORIGINAL-OPENXR");
+                foreach (var n in new[] { "driving", "replay", "vr" }) File.WriteAllText(Path.Combine(sets, n + ".ini"), n.ToUpperInvariant() + "-SET");
+                var cfg = new DeckConfig();
+                var b1 = DeckActions.ApplySavedSet("driving", cfg, sd, sb, sets);
+                var step1 = Live("rendererDX11Monitor.ini") == "DRIVING-SET" && Bak(b1) == "ORIGINAL-MONITOR" && Live("rendererDX11OpenXR.ini") == "ORIGINAL-OPENXR" && cfg.CurrentMode == "driving";
+                // the player changes a setting in iRacing while in Driving, then switches to Replay: the change must live on in the Driving set
+                File.WriteAllText(Path.Combine(sd, "rendererDX11Monitor.ini"), "DRIVING-SET+TWEAK");
+                var b2 = DeckActions.ApplySavedSet("replay", cfg, sd, sb, sets);
+                var step2 = Live("rendererDX11Monitor.ini") == "REPLAY-SET" && Bak(b2) == "DRIVING-SET+TWEAK" && Set("driving") == "DRIVING-SET+TWEAK" && cfg.CurrentMode == "replay";
+                var b3 = DeckActions.ApplySavedSet("driving", cfg, sd, sb, sets);
+                var step3 = Live("rendererDX11Monitor.ini") == "DRIVING-SET+TWEAK" && Set("replay") == "REPLAY-SET" && cfg.CurrentMode == "driving";
+                // the VR file is the player's own: it is kept as it is, the saved copy follows it, and the monitor file is not touched
+                var b4 = DeckActions.ApplySavedSet("vr", cfg, sd, sb, sets);
+                var step4 = Live("rendererDX11OpenXR.ini") == "ORIGINAL-OPENXR" && Set("vr") == "ORIGINAL-OPENXR" && Bak(b4) == "ORIGINAL-OPENXR" && Live("rendererDX11Monitor.ini") == "DRIVING-SET+TWEAK";
+                Check("Deck: each iRacing button puts its own saved set on the right file, keeps the player's own changes, and backs up what was there", step1 && step2 && step3 && step4, $"{step1} {step2} {step3} {step4}");
+            }
+            finally { try { Directory.Delete(swapDir, true); } catch { /* temp */ } }
+            Check("Deck: a headset that shows up as a screen is recognised, an ordinary monitor is not",
+                new[] { "Valve Index", "Pimax 8KX", "Oculus Rift CV1", "HP Reverb G2", "Windows Mixed Reality" }.All(DeckChecks.IsHeadset) && !new[] { "Q32G3WG3R3", "LEN D32q-20B", "DELL U2719D", "LG ULTRAGEAR", "Samsung Odyssey G7" }.Any(DeckChecks.IsHeadset));
+            Displays.Screen Fake(string name, int x, int w = 2560, int hz = 144, bool attached = true) => new("\\\\.\\DISPLAY1", "id-" + name + x, name, attached, x == 0, x, 0, w, 1440, hz);
+            Check("Deck: joined Surround or Eyefinity screens are recognised, separate screens are not",
+                DeckChecks.IsSurround(new[] { Fake("NV Surround", 0, 7680) }) && DeckChecks.IsSurround(new[] { Fake("AMD Eyefinity", 0, 5760) }) && !DeckChecks.IsSurround(new[] { Fake("A", 0), Fake("B", 2560), Fake("C", -2560) }));
+            var savedLayout = new List<DeckMonitor> { new() { Id = "id-A0", Name = "A", X = 0, W = 2560, H = 1440, Hz = 144, Primary = true }, new() { Id = "id-B2560", Name = "B", X = 2560, W = 2560, H = 1440, Hz = 144 } };
+            var (drifted, absent) = DeckChecks.Drift(savedLayout, new List<Displays.Screen> { Fake("A", 0), Fake("B", 2560, 2560, 120) });
+            var (steady, _) = DeckChecks.Drift(savedLayout, new List<Displays.Screen> { Fake("A", 0), Fake("B", 2560) });
+            var (partial, gone) = DeckChecks.Drift(savedLayout, new List<Displays.Screen> { Fake("A", 0), Fake("B", 2560, 2560, 144, false) });
+            var (_, notThere) = DeckChecks.Drift(savedLayout, new List<Displays.Screen> { Fake("A", 0) });
+            Check("Deck: a changed refresh rate is noticed, a screen that is off on purpose is not, and a missing screen is named",
+                drifted.SequenceEqual(new[] { "B" }) && steady.Count == 0 && partial.Count == 0 && notThere.SequenceEqual(new[] { "B" }));
+            Check("Deck: buttons are only set up for an installed copy, and never for the wrong Windows user",
+                DeckChecks.InstallProblem(@"C:\Users\someone\Downloads\Dialed\Dialed.exe", false).Contains("any program on this PC can change")
+                && DeckChecks.InstallProblem(@"C:\Users\someone\Downloads\Dialed\Dialed.exe", true) == DeckChecks.InstallProblem(@"C:\Program Files\Dialed\Dialed.exe", false));
+            DeckResults.Clear(); DeckResults.Write("vr-on", false, "no layout"); DeckResults.Write("vr-off", true, "");
+            var written = DeckResults.ReadAll();
+            Check("Deck: what each button did is recorded and read back", written.Count == 2 && !written["vr-on"].Ok && written["vr-on"].Message == "no layout" && written["vr-off"].Ok);
+            DeckResults.Clear();
+            var phoneSeen = DeckProfile.AllModels().Contains("VSD2/WiFi"); var phone = DeckProfile.All().FirstOrDefault(m => m.Id == "VSD2/WiFi");
+            Check("Deck: the phone app's layout is read from Stream Deck itself (6 keys on the free layout), and it counts as a small deck",
+                !phoneSeen || (phone != null && phone.Cols * phone.Rows >= 6 && DeckProfile.OrderFor(phone).Take(5).Contains("vr-start") == (phone.Cols * phone.Rows <= 8)), phone == null ? "no phone here" : $"{phone.Cols} x {phone.Rows}");
+            Check("Deck: Start VR and Stop VR take the separate buttons they cover off the deck",
+                DeckProfile.WithoutCovered(new[] { "vr-start", "vr-on", "steamvr-open", "headset-open", "vr-off", "iracing-vr" }).SequenceEqual(new[] { "vr-start", "vr-off", "iracing-vr" })
+                && DeckProfile.WithoutCovered(new[] { "vr-on", "vr-off", "steamvr-open" }).Count == 3);
+            Check("Deck: every button has a name and a place on a small deck",
+                DeckActions.Verbs.All(v => DeckActions.Label(v) != v) && DeckProfile.OrderFor(DeckProfile.Models[1]).Take(5).Contains("vr-start") && !DeckProfile.OrderFor(DeckProfile.Models[0]).Take(5).Contains("vr-start"));
+            var deckOut = Path.Combine(Path.GetTempPath(), "dialed-deck-selftest-" + Environment.ProcessId);
+            try
+            {
+                var all = DeckActions.Verbs;
+                var launchers = DeckProfile.WriteLaunchers(all, Path.Combine(deckOut, "buttons"));
+                Check("Deck: one launcher file per button, each starting its task", all.All(v => File.ReadAllText(Path.Combine(launchers, v + ".bat")).Contains("schtasks /run /tn \"Dialed\\" + v + "\"")));
+                foreach (var model in DeckProfile.Models)
+                {
+                    var (zipPath, dropped) = DeckProfile.Create(model.Id, all, launchers, "Pimax Play", deckOut);
+                    using var zip = System.IO.Compression.ZipFile.OpenRead(zipPath);
+                    string Read(string name) { using var r = new StreamReader(zip.GetEntry(name)!.Open()); return r.ReadToEnd(); }
+                    var pkg = JsonDocument.Parse(Read("package.json")).RootElement;
+                    var topName = zip.Entries.First(e => e.FullName.EndsWith(".sdProfile/manifest.json")).FullName;
+                    var top = JsonDocument.Parse(Read(topName)).RootElement;
+                    var pageId = top.GetProperty("Pages").GetProperty("Pages")[0].GetString()!.ToUpperInvariant();
+                    var page = JsonDocument.Parse(Read(topName.Replace("manifest.json", "") + "Profiles/" + pageId + "/manifest.json")).RootElement;
+                    var acts = page.GetProperty("Controllers")[0].GetProperty("Actions");
+                    var keys = acts.EnumerateObject().Select(a => a.Name.Split(',').Select(int.Parse).ToArray()).ToList();
+                    var wanted = DeckProfile.WithoutCovered(all); int expect = Math.Min(wanted.Count, model.Cols * model.Rows);
+                    bool inside = keys.All(k => k[0] < model.Cols && k[1] < model.Rows), unique = keys.Select(k => k[0] + "," + k[1]).Distinct().Count() == keys.Count;
+                    bool images = acts.EnumerateObject().All(a => zip.GetEntry(topName.Replace("manifest.json", "") + "Profiles/" + pageId + "/" + a.Value.GetProperty("States")[0].GetProperty("Image").GetString()) is { Length: > 100 });
+                    bool paths = acts.EnumerateObject().All(a => a.Value.GetProperty("Settings").GetProperty("path").GetString()!.EndsWith(".bat") && a.Value.GetProperty("UUID").GetString() == "com.elgato.streamdeck.system.open");
+                    Check($"Deck: a valid profile for {model.Label}", pkg.GetProperty("DeviceModel").GetString() == model.Id && top.GetProperty("Device").GetProperty("Model").GetString() == model.Id
+                        && keys.Count == expect && dropped == wanted.Count - expect && inside && unique && images && paths, $"{keys.Count} keys, {dropped} dropped");
+                }
+            }
+            finally { try { Directory.Delete(deckOut, true); } catch { /* temp */ } }
 
             var docs = Paths.IRacingDocs; var live = Path.Combine(docs, "rendererDX11Monitor.ini");
             if (IniService.IRacingRunning()) { Check("iRacing must be closed for this test", false); throw new InvalidOperationException("sim running"); }

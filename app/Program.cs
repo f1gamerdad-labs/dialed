@@ -10,6 +10,39 @@ static class Program
         Application.ThreadException += (_, e) => { Paths.Log_("UNHANDLED (ui): " + e.Exception); Tell(e.Exception); };
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Paths.Log_("UNHANDLED (fatal): " + e.ExceptionObject);
         TaskScheduler.UnobservedTaskException += (_, e) => { Paths.Log_("UNHANDLED (task): " + e.Exception); e.SetObserved(); };
+        // A Stream Deck button: "Dialed.exe --deck vr-on". It runs through a scheduled task (so there is no administrator prompt), shows no window,
+        // and does not need Dialed to be open.
+        if (args.Length >= 2 && args[0] == "--deck")
+        {
+            var verb = args[1];
+            // a note of each step, kept apart from the log, to tell "never started" from "started and failed"
+            var note = Path.Combine(Path.GetTempPath(), "dialed-deck-last.txt");
+            void Note(string text, bool first = false) { try { var line = $"{DateTime.Now:s} {text}\r\n"; if (first) File.WriteAllText(note, line); else File.AppendAllText(note, line); } catch { /* only a note */ } }
+            try
+            {
+                Note($"{verb} started, user {Environment.UserName}, elevated {Unelevated.IsElevated()}", true);
+                if (args.FirstOrDefault(a => a.StartsWith("--data=", StringComparison.Ordinal)) is { } dataArg) Paths.DataOverride = dataArg.Substring(7).Trim('"');
+                Paths.Ensure();
+                Note("folders ready, data " + Paths.Data);
+                // the same button pressed twice at once is ignored; a different button waits for the one that is running
+                var same = new Mutex(false, @"Local\Dialed-deck-" + verb);
+                if (!same.WaitOne(0)) { Note("the same button is already running"); Environment.Exit(3); }
+                var turn = new Mutex(false, @"Local\Dialed-deck-all");
+                try { turn.WaitOne(60000); } catch (AbandonedMutexException) { /* the earlier button ended badly; carry on */ }
+                var done = DeckActions.RunAsync(verb).GetAwaiter().GetResult();
+                Paths.Log_("stream deck button " + verb + ": " + (done.ok ? "done" : "failed: " + done.message));
+                DeckResults.Write(verb, done.ok, done.message);
+                Note(done.ok ? "done" : "failed: " + done.message);
+                if (!done.ok) DeckToast.Show("Dialed: " + DeckActions.Label(verb) + " did not work", done.message);
+                Environment.Exit(done.ok ? 0 : 1);
+            }
+            catch (Exception ex)
+            {
+                Note("CRASH: " + ex); Paths.Log_("stream deck button " + verb + " crashed: " + ex);
+                DeckResults.Write(verb, false, ex.Message); DeckToast.Show("Dialed: " + DeckActions.Label(verb) + " did not work", ex.Message);
+                Environment.Exit(2);
+            }
+        }
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         // One Dialed at a time: two copies would fight over the capture hotkey and the settings file. Opening it again (a shortcut, the Start menu) brings

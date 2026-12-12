@@ -19,8 +19,8 @@
   var OLMH = ['Off', 'Low', 'Medium', 'High'];
 
   root.SETTINGS_TABLE = {
-    testedAgainst: '2026 Season 4',
-    updated: '2026-11-17',
+    testedAgainst: '2027 Season 1',
+    updated: '2026-12-13',
     settings: [
       // --- Cars and mirrors (mostly processor) ---
       { key: 'MaxCarsToDraw', name: 'Max cars drawn', cpu: 3, gpu: 1, vram: 1, visual: 2, levels: [10, 12, 16, 20, 24, 30, 40, 50, 64], min: 20 },
@@ -67,6 +67,7 @@
       { key: 'Distortion', name: 'Distortion effects', cpu: 0, gpu: 1, vram: 0, visual: 1, levels: [0, 1], labels: OFF_ON, noRaise: true },
       { key: 'HeadlightLevel', name: 'Headlight quality', cpu: 0, gpu: 1, vram: 0, visual: 1, levels: [0, 1, 2], labels: LMH },
       { key: 'TrackDisplacementEnable', name: 'Track displacement', cpu: 0, gpu: 1, vram: 0, visual: 1, levels: [0, 1], labels: OFF_ON },
+      { key: 'TireFlex', name: 'Tire flex', cpu: 0, gpu: 1, vram: 0, visual: 1, levels: [0, 1], labels: OFF_ON, noRaise: true },
 
       // --- Textures (graphics memory) ---
       { key: 'CarPaint2048x2048', name: 'High resolution car paint', cpu: 0, gpu: 0, vram: 2, visual: 2, levels: [0, 1], labels: OFF_ON },

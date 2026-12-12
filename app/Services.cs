@@ -366,7 +366,7 @@ static class SimService
         return Directory.Exists(def) ? def : null;
     }
 
-    static List<string> SteamLibraries()
+    internal static List<string> SteamLibraries()
     {
         var libs = new List<string>();
         var steam = SteamInstall();

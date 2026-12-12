@@ -4,15 +4,14 @@
   'use strict';
   var KEY = 'dialed.whatsNewSeen';
   // The release these notes describe. Change it (and ITEMS) only when there is something new to tell people; small fixes in between do not reopen the window.
-  var RELEASE = '1.0.0';
+  var RELEASE = '1.1.0';
   var TITLE = 'What\'s new in Dialed';
   // The big banner at the top: set to null for a release with nothing to headline. `sim` picks the logo (read from the player's own Steam folder, so it is skipped if missing).
-  var HERO = { sim: null, title: 'New: App Analyser. Find out what your apps are costing you', sub: 'Test an overlay or any other program with it closed and then open, in the same live race, and see the difference it makes on your own PC. Free, always.' };
+  var HERO = { sim: null, title: 'New: build your Stream Deck profile', sub: 'One button for driving, VR and replay, switching your screens and iRacing settings to match. Works with a Stream Deck or the Stream Deck Mobile phone app. Free, always.' };
   var ITEMS = [
-    ['App Analyser', 'A new section under PC check. It shows which sim programs are running and what they use, and measures what one of them costs in frame rate, or says plainly that it cannot measure a cost.'],
-    ['BeamNG.drive and rFactor 2', 'Both are now switched on. They are new here, so please check your changes in game and share your results.'],
-    ['Easier to follow', 'Each main screen now says what to do next, with the less used boxes folded away until you want them.'],
-    ['Your countdown', 'Choose a 10 second or 3 second countdown, or start recording the moment you press the hotkey.']
+    ['Stream Deck profile builder', 'A new Stream Deck page. Save your screens and your iRacing settings for driving, VR and replay, pick your buttons, and Dialed makes the profile for you.'],
+    ['Updated for iRacing 2027 Season 1', 'The iRacing settings table has been checked against the new build.'],
+    ['Tire flex', 'iRacing\'s new tire flex setting is now included.']
   ];
 
   // pure: should the window open?

@@ -311,6 +311,7 @@
         $('cueSelect').value = m.cueVoice === false ? 'beeps' : 'voice';
         $('lenSelect').value = [60, 120, 150].indexOf(m.seconds) >= 0 ? String(m.seconds) : '60';
         if (m.appAnalyser && window.TunerApps) window.TunerApps.ready(send, m.hotkey.text);
+        if (m.streamDeck && window.TunerDeck) window.TunerDeck.ready(send);
         $('adminBar').hidden = m.elevated !== false;          // only when the program says it is NOT elevated (an older program says nothing)
         $('ioExport').hidden = !m.tray;                       // exporting needs the 0.4 program; importing works anywhere
         if (m.tray) { $('trayMode').checked = !!m.tray.mode; $('trayHide').checked = !!m.tray.hideOnCapture; $('trayNotify').checked = !!m.tray.notify; $('trayCard').hidden = false; }   // an older program has no tray, so the card stays hidden
@@ -424,6 +425,9 @@
         $('tidyResult').hidden = true;
         $('tidyMsg').textContent = 'Moved ' + m.moved + ' file' + (m.moved === 1 ? '' : 's') + ' into ' + m.dest + '.' + (m.failed ? ' ' + m.failed + ' could not be moved.' : '');
         $('tidyMsg').className = 'status ' + (m.failed ? 'warn' : 'good');
+        break;
+      case 'deckState': case 'deckLayoutSaved': case 'deckProfileSaved': case 'deckPicked': case 'deckRan': case 'deckCreated': case 'deckRemoved': case 'deckProgress': case 'deckLauncher': case 'deckReverted':
+        if (window.TunerDeck) window.TunerDeck.message(m);
         break;
       case 'appScan':
         if (window.TunerApps) window.TunerApps.running(m.running || []);

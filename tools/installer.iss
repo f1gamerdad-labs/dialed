@@ -65,6 +65,23 @@ Filename: "{app}\Dialed.exe"; Description: "Open Dialed now"; Flags: nowait post
 ; The in-app updater runs this installer quietly with /RELAUNCH=1 and expects Dialed to reopen when it is done.
 Filename: "{app}\Dialed.exe"; Flags: nowait runascurrentuser skipifnotsilent; Check: RelaunchRequested
 
+; Removing Dialed also removes the Stream Deck button tasks it made, and the small button files, so nothing is left running with full rights.
+[UninstallRun]
+Filename: "{sys}\schtasks.exe"; Parameters: "/delete /tn ""Dialed\vr-on"" /f"; Flags: runhidden; RunOnceId: "DeckTask0"
+Filename: "{sys}\schtasks.exe"; Parameters: "/delete /tn ""Dialed\vr-off"" /f"; Flags: runhidden; RunOnceId: "DeckTask1"
+Filename: "{sys}\schtasks.exe"; Parameters: "/delete /tn ""Dialed\headset-open"" /f"; Flags: runhidden; RunOnceId: "DeckTask2"
+Filename: "{sys}\schtasks.exe"; Parameters: "/delete /tn ""Dialed\headset-close"" /f"; Flags: runhidden; RunOnceId: "DeckTask3"
+Filename: "{sys}\schtasks.exe"; Parameters: "/delete /tn ""Dialed\steamvr-open"" /f"; Flags: runhidden; RunOnceId: "DeckTask4"
+Filename: "{sys}\schtasks.exe"; Parameters: "/delete /tn ""Dialed\steamvr-close"" /f"; Flags: runhidden; RunOnceId: "DeckTask5"
+Filename: "{sys}\schtasks.exe"; Parameters: "/delete /tn ""Dialed\iracing-driving"" /f"; Flags: runhidden; RunOnceId: "DeckTask6"
+Filename: "{sys}\schtasks.exe"; Parameters: "/delete /tn ""Dialed\iracing-vr"" /f"; Flags: runhidden; RunOnceId: "DeckTask7"
+Filename: "{sys}\schtasks.exe"; Parameters: "/delete /tn ""Dialed\iracing-replay"" /f"; Flags: runhidden; RunOnceId: "DeckTask8"
+Filename: "{sys}\schtasks.exe"; Parameters: "/delete /tn ""Dialed\vr-start"" /f"; Flags: runhidden; RunOnceId: "DeckTask9"
+Filename: "{sys}\schtasks.exe"; Parameters: "/delete /tn ""Dialed\vr-stop"" /f"; Flags: runhidden; RunOnceId: "DeckTask10"
+
+[UninstallDelete]
+Type: filesandordirs; Name: "{commonappdata}\Dialed\StreamDeck"
+
 [Code]
 function RelaunchRequested: Boolean;
 begin
