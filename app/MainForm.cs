@@ -536,6 +536,7 @@ public sealed class MainForm : Form
                 var live = Path.Combine(Paths.IRacingDocs, name == "vr" ? "rendererDX11OpenXR.ini" : "rendererDX11Monitor.ini");
                 if (!File.Exists(live)) { Post(new { type = "deckProfileSaved", name, ok = false, message = Path.GetFileName(live) + " was not found. Start iRacing once" + (name == "vr" ? " in VR" : "") + " so it creates it." }); break; }
                 Directory.CreateDirectory(DeckConfig.ProfilesDir);
+                DeckActions.KeepPrevious(DeckActions.ProfileFile(name));
                 File.Copy(live, DeckActions.ProfileFile(name), true);
                 deck.Profiles[name] = DateTime.Now.ToString("d MMM HH:mm"); deck.Save();
                 Paths.Log_("stream deck: saved " + name + " iRacing settings");
@@ -1108,6 +1109,31 @@ public sealed class MainForm : Form
                 Check("Deck: each iRacing button puts its own saved set on the right file, keeps the player's own changes, and backs up what was there", step1 && step2 && step3 && step4, $"{step1} {step2} {step3} {step4}");
             }
             finally { try { Directory.Delete(swapDir, true); } catch { /* temp */ } }
+            var guardDir = Path.Combine(Path.GetTempPath(), "dialed-deck-guard-" + Environment.ProcessId);
+            try
+            {
+                var gd = Path.Combine(guardDir, "docs"); var gb = Path.Combine(guardDir, "backups"); var gs = Path.Combine(guardDir, "sets"); Directory.CreateDirectory(gd); Directory.CreateDirectory(gs);
+                var monitor = Path.Combine(gd, "rendererDX11Monitor.ini"); var driving = Path.Combine(gs, "driving.ini");
+                string Ini(int screens, int width, int angle, int detail) => $"[Graphics Options]\r\nObjectDetail={detail}   \t; detail\r\n[Display]\r\nwindowedWidth={width}   \t; w\r\nwindowedHeight=1440\r\n[MonitorSetup]\r\nNumMonitors={screens}   \t; 1 or 3\r\nScreenAngles={angle}   \t; deg\r\n";
+                var triple = Ini(3, 7680, 65, 1);
+                File.WriteAllText(driving, triple); File.WriteAllText(Path.Combine(gs, "replay.ini"), "REPLAY-SET");
+                // a single-screen file, and a triple file whose side angles were reset: neither may replace the saved set
+                var kept = true;
+                foreach (var broken in new[] { Ini(1, 2560, 0, 0), Ini(3, 7680, 0, 1) })
+                {
+                    var told = "";
+                    File.WriteAllText(monitor, broken);
+                    var bak = DeckActions.ApplySavedSet("driving", new DeckConfig { CurrentMode = "driving" }, gd, gb, gs, m => told = m);
+                    kept &= told == "driving" && File.ReadAllText(driving) == triple && File.ReadAllText(monitor) == triple && File.ReadAllText(bak) == broken;
+                }
+                Check("Deck: a changed screen setup never replaces the saved set, and is still backed up", kept);
+                var tweak = Ini(3, 7680, 60, 2); var warned = false;
+                File.WriteAllText(monitor, tweak);
+                DeckActions.ApplySavedSet("replay", new DeckConfig { CurrentMode = "driving" }, gd, gb, gs, _ => warned = true);
+                Check("Deck: the player's own change with the same screens is kept, and one earlier copy of the set stays",
+                    !warned && File.ReadAllText(driving) == tweak && File.ReadAllText(Path.Combine(gs, "driving.previous.ini")) == triple);
+            }
+            finally { try { Directory.Delete(guardDir, true); } catch { /* temp */ } }
             Check("Deck: a headset that shows up as a screen is recognised, an ordinary monitor is not",
                 new[] { "Valve Index", "Pimax 8KX", "Oculus Rift CV1", "HP Reverb G2", "Windows Mixed Reality" }.All(DeckChecks.IsHeadset) && !new[] { "Q32G3WG3R3", "LEN D32q-20B", "DELL U2719D", "LG ULTRAGEAR", "Samsung Odyssey G7" }.Any(DeckChecks.IsHeadset));
             Displays.Screen Fake(string name, int x, int w = 2560, int hz = 144, bool attached = true) => new("\\\\.\\DISPLAY1", "id-" + name + x, name, attached, x == 0, x, 0, w, 1440, hz);

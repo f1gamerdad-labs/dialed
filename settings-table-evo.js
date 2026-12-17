@@ -13,6 +13,10 @@
    NOT IN THE TABLE ON PURPOSE: upscaling (DLSS/FSR3 and their presets: not mapped yet), filmic AA and FXAA, mirrors mode and the number of dash
    displays (they change what the driver sees, not just how it looks), frame-rate limits, V-sync, window mode and resolution, exposure and
    sharpening, and everything VR. Dialed only ever lowers a setting here, one step at a time (AC EVO is early access).
+   SHARED RESULTS (20 AC EVO rounds to 16 Dec 2026, few PCs, most at 14 to 25 fps): only 2 better, 6 worse, median -0.3%. No setting
+   shows a clear gain yet. Ambient occlusion (median -20%), depth of field (-9.4%) and motion blur (-11.8%) turn-downs lost frame rate and
+   the car counts did little (1 better in 7 each), so those five are marked weak: they come after every other suggestion. Revisit when
+   more rounds arrive (community\reports\analysis-2026-12-16.md).
    The top Multisample AA position is labelled 8x from the menu's pattern (Off, 2x, 4x, top); cpu/gpu/vram/visual numbers are estimates. */
 (function (root) {
   var S = 'EVO';
@@ -26,7 +30,7 @@
 
   root.SETTINGS_TABLE_EVO = {
     testedAgainst: 'Assetto Corsa EVO 0.9.1 (every value confirmed in game on 23 Nov 2026)',
-    updated: '2026-11-23',
+    updated: '2026-12-17',
     exact: true,
     settings: [
       // above native resolution, so one step down is hard to see (visual 1) and it is the biggest graphics-card lever in the game
@@ -36,10 +40,10 @@
       E('f49', 'Texture quality', [0, 1, 3, 2], [4, 0, 2, 1], LMHU, { minIndex: 1 }),
       E('f14.1', 'Level of detail', [2, 2, 1, 2], [0, 1, 2, 3], LMHU, { minIndex: 1 }),
       E('f25', 'Vehicle level of detail', [2, 1, 1, 2], [0, 1, 2, 3], LMHU, { minIndex: 1 }),
-      E('f47.1', 'Max cars ahead', [2, 2, 1, 2], CARS, null, { min: 6, exact: false, plainLabels: false }),
-      E('f47.2', 'Max cars behind', [1, 1, 1, 1], CARS, null, { min: 4, exact: false, plainLabels: false }),
+      E('f47.1', 'Max cars ahead', [2, 2, 1, 2], CARS, null, { min: 6, exact: false, plainLabels: false, weak: true }),
+      E('f47.2', 'Max cars behind', [1, 1, 1, 1], CARS, null, { min: 4, exact: false, plainLabels: false, weak: true }),
       E('f15', 'Global illumination update frequency', [1, 2, 0, 1], [0, 1, 2], ['Medium', 'High', 'Ultra']),
-      E('f26', 'Ambient occlusion', [0, 2, 1, 2], [4, 0, 1, 2, 3], ['Off', 'Low', 'Medium', 'High', 'Ultra']),
+      E('f26', 'Ambient occlusion', [0, 2, 1, 2], [4, 0, 1, 2, 3], ['Off', 'Low', 'Medium', 'High', 'Ultra'], { weak: true }),
       E('f41', 'Volumetrics', [0, 2, 1, 1], [0, 1, 2, 3], LMHU),
       E('f42', 'Environment reflection', [1, 2, 1, 2], [0, 1, 2], ['Low', 'Medium', 'High']),
       E('f13.1', 'Car reflection', [1, 2, 1, 2], [0, 1, 2, 4], LMHU),
@@ -49,8 +53,8 @@
       E('f22.5', 'Grass density', [1, 2, 0, 1], [4, 0, 1, 2, 3], ['Off', 'Low', 'Medium', 'High', 'Ultra'], { minIndex: 1 }),
       E('f16.1', 'Clouds quality', [0, 2, 1, 1], [0, 1, 2, 5], LMHU),
       // Off = 4, confirmed by setting it in the menu (23 Nov 2026)
-      E('f27', 'Depth of field quality', [0, 1, 0, 1], [4, 0, 1, 2, 3], ['Off', 'Low', 'Medium', 'High', 'Ultra']),
-      E('f24', 'Motion blur quality', [0, 1, 0, 1], [3, 0, 1, 2, 4], ['Off', 'Low', 'Medium', 'High', 'Ultra']),
+      E('f27', 'Depth of field quality', [0, 1, 0, 1], [4, 0, 1, 2, 3], ['Off', 'Low', 'Medium', 'High', 'Ultra'], { weak: true }),
+      E('f24', 'Motion blur quality', [0, 1, 0, 1], [3, 0, 1, 2, 4], ['Off', 'Low', 'Medium', 'High', 'Ultra'], { weak: true }),
       E('f23.8', 'Mirrors resolution', [1, 2, 1, 1], [0, 1, 2], ['Low', 'Medium', 'High']),
       E('f23.14', 'Mirror LOD quality', [2, 1, 0, 1], [1, 0, 2, 3], LMHU),
       E('f23.10', 'Mirrors view distance', [2, 1, 0, 1], [0, 1, 2, 3], LMHU)

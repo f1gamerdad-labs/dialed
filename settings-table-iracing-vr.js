@@ -27,6 +27,9 @@
   var rest = flat.settings.map(function (s) {
     var c = {}; Object.keys(s).forEach(function (k) { c[k] = s[k]; });
     if (noRaiseInVr[c.key]) c.noRaise = true;
+    // The shared-results ranking (proven / weak and its "shared Dialed tests" reasons) comes from flat-screen rounds only,
+    // so VR keeps the cost estimates. The flat table's "never raise" guards still apply.
+    delete c.proven; delete c.proof; delete c.weak;
     return c;
   });
 

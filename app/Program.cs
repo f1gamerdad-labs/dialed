@@ -34,6 +34,7 @@ static class Program
                 DeckResults.Write(verb, done.ok, done.message);
                 Note(done.ok ? "done" : "failed: " + done.message);
                 if (!done.ok) DeckToast.Show("Dialed: " + DeckActions.Label(verb) + " did not work", done.message);
+                else if (verb.StartsWith("iracing-") && done.message.Length > 0) DeckToast.Show("Dialed: kept your saved settings", done.message);
                 Environment.Exit(done.ok ? 0 : 1);
             }
             catch (Exception ex)

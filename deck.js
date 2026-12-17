@@ -362,7 +362,7 @@
         }
         if (m.ok) {
           if (SCREEN_CHANGERS[m.verb]) { note = null; startRevert(); }
-          else note = { where: 'try', kind: 'good', text: 'Done: ' + m.verb.replace(/-/g, ' ') + '.' + (m.verb.indexOf('iracing-') === 0 || m.verb === 'vr-start' ? ' If your screens look wrong, press "Put all my screens back" at the top.' : '') };
+          else note = { where: 'try', kind: 'good', text: 'Done: ' + m.verb.replace(/-/g, ' ') + '.' + (m.verb.indexOf('iracing-') === 0 || m.verb === 'vr-start' ? ' If your screens look wrong, press "Put all my screens back" at the top.' : '') + (m.verb.indexOf('iracing-') === 0 && m.message ? ' ' + m.message : '') };
         } else note = { where: 'try', kind: 'bad', text: m.message || 'That did not work.' };
         refresh();
       } else if (m.type === 'deckCreated') {

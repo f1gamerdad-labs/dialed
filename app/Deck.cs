@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Globalization;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -428,16 +429,43 @@ static class DeckActions
     static bool SameFile(string a, string b) => File.Exists(a) && File.Exists(b) && File.ReadAllBytes(a).AsSpan().SequenceEqual(File.ReadAllBytes(b));
     static string Stamp() => DateTime.Now.ToString("d MMM HH:mm");
 
+    static string? IniValue(string[] lines, string key)
+    {
+        var line = lines.FirstOrDefault(l => l.StartsWith(key + "=", StringComparison.OrdinalIgnoreCase));
+        return line?.Substring(key.Length + 1).Split(';')[0].Trim();
+    }
+
+    /// <summary>True when the live monitor file no longer describes the screens the saved set was made for: a different number of screens or window size, or angled side screens that are now flat.
+    /// iRacing writes a file like that when it starts without all the screens, or its settings are reset.</summary>
+    static bool ScreenSetupChanged(string live, string saved)
+    {
+        var now = File.ReadAllLines(live); var was = File.ReadAllLines(saved);
+        if (new[] { "NumMonitors", "windowedWidth", "windowedHeight" }.Any(k => IniValue(was, k) is { } v && IniValue(now, k) != v)) return true;
+        double Angle(string[] l) => double.TryParse(IniValue(l, "ScreenAngles"), NumberStyles.Float, CultureInfo.InvariantCulture, out var a) ? a : 0;
+        return Angle(was) > 0 && Angle(now) == 0;
+    }
+
+    /// <summary>Keeps one earlier copy of a saved set before it is written over.</summary>
+    public static void KeepPrevious(string set)
+    {
+        if (File.Exists(set)) File.Copy(set, Path.ChangeExtension(set, ".previous.ini"), true);
+    }
+
     /// <summary>Switches the live iRacing settings file (the monitor file for driving and replay, the VR file for VR) to a saved set. Before it does, whatever the player changed since
     /// the last switch is kept: the live file is copied back into the set it belongs to, so a change made in iRacing, or applied by Dialed, is never lost to an older saved set.
+    /// The exception is a monitor file whose screen setup no longer matches: the saved set stays as it was, and keptSaved is told which one.
     /// The VR file is always the player's own, so it is kept as it is. The file that was there is backed up first. Returns the backup's path.</summary>
-    public static string ApplySavedSet(string mode, DeckConfig cfg, string docs, string backups, string sets)
+    public static string ApplySavedSet(string mode, DeckConfig cfg, string docs, string backups, string sets, Action<string>? keptSaved = null)
     {
         var live = Path.Combine(docs, LiveFile(mode));
         string Saved(string m) => Path.Combine(sets, m + ".ini");
         Directory.CreateDirectory(sets);
         var inUse = mode == "vr" ? "vr" : (cfg.CurrentMode is "driving" or "replay" ? cfg.CurrentMode : "");
-        if (inUse.Length > 0 && File.Exists(live) && File.Exists(Saved(inUse)) && !SameFile(live, Saved(inUse))) { File.Copy(live, Saved(inUse), true); cfg.Profiles[inUse] = Stamp(); }
+        if (inUse.Length > 0 && File.Exists(live) && File.Exists(Saved(inUse)) && !SameFile(live, Saved(inUse)))
+        {
+            if (inUse != "vr" && ScreenSetupChanged(live, Saved(inUse))) keptSaved?.Invoke(inUse);
+            else { KeepPrevious(Saved(inUse)); File.Copy(live, Saved(inUse), true); cfg.Profiles[inUse] = Stamp(); }
+        }
         var backup = "";
         if (File.Exists(live))
         {
@@ -458,7 +486,12 @@ static class DeckActions
         if (!File.Exists(saved)) return (false, $"No {mode} settings are saved yet. Open Dialed, Stream Deck, and save them.");
         var closed = await SimService.CloseAsync(sim);
         if (!closed.ok) return (false, closed.message);
-        ApplySavedSet(mode, cfg, Paths.IRacingDocs, Paths.Backups, DeckConfig.ProfilesDir);
+        var note = "";
+        ApplySavedSet(mode, cfg, Paths.IRacingDocs, Paths.Backups, DeckConfig.ProfilesDir, kept =>
+        {
+            note = $"iRacing's screen setup had changed since your {kept} settings were saved, so Dialed did not save over them. The changed file is in Dialed's backups.";
+            Paths.Log_("stream deck: " + note);
+        });
         try { cfg.Save(); } catch (Exception ex) { Paths.Log_("stream deck: could not remember the iRacing mode: " + ex.Message); }
         var screens = mode == "driving" ? DrivingScreens(cfg) : mode == "vr" ? Screens(cfg.VrKeep, cfg, "VR") : Screens(cfg.ReplayKeep, cfg, "Replay");
         if (!screens.Item1) return (false, "iRacing's settings were switched, but the screens: " + screens.Item2);
@@ -468,7 +501,7 @@ static class DeckActions
             if (ui == null) Paths.Log_("stream deck: iRacing's launcher was not found, so it was not opened");
             else if (Process.GetProcessesByName("iRacingUI").Length == 0) Unelevated.OpenTarget(ui);
         }
-        return (true, "");
+        return (true, note);
     }
 }
 

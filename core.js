@@ -305,8 +305,17 @@
     if (m.seconds / Math.max(1, m.captureCount) < 45) issues.push('the captures are short');
     var diagGood = issues.length === 0;
 
+    // Shared community results (table fields proven / weak) rank ahead of the cost estimates: a setting proven on the part
+    // that limits this PC comes before any estimate, and one the results show does little comes after the rest of its tier.
+    function provenFor(s, part) { return (part && s.proven && s.proven[part] > 0) ? s.proven[part] : 0; }
+    function weakFor(s, part) { return s.weak === true || (part && s.weak && s.weak.indexOf && s.weak.indexOf(part) >= 0); }
+    // This PC's own history outranks the crowd: once the player has skipped a proven setting three times, or it did nothing or
+    // hurt on this PC, it keeps its "do first" place but is ranked by the usual estimate again.
+    function crowdHolds(s) { var e = mem.ev[s.key]; return histWeight(mem, s.key) >= 0.6 && !(e && e.hurt); }
     function benefit(s, part) { // cost is squared so one heavy setting outranks several light ones
-      return s[part] * s[part] / Math.pow(s.visual + 0.5, power) * histWeight(mem, s.key);
+      var p = provenFor(s, part);
+      if (p && crowdHolds(s)) return (100 + p) * histWeight(mem, s.key);
+      return s[part] * s[part] / Math.pow(s.visual + 0.5, power) * histWeight(mem, s.key) * (weakFor(s, part) ? 0.25 : 1);
     }
     // A setting can live in a different file section from the default (LMU keeps video and graphics settings apart).
     function optOf(s) { return (ini && ini[s.section || section || 'Graphics Options']) || {}; }
@@ -315,16 +324,19 @@
       used[s.key] = true;
       var from = parseFloat(optOf(s)[s.key]), to = s.levels[toIdx];
       var relief = part ? s[part] : 0, ev = mem.ev[s.key];
-      var tier = forceTier || (dir === 'up' ? 'spare' : relief >= 2 && s.visual <= 1 ? 'first' : s.visual >= 3 ? 'last' : 'worth');
+      var tier = forceTier || (dir === 'up' ? 'spare' : provenFor(s, part) ? 'first' : relief >= 2 && s.visual <= 1 && !weakFor(s, part) ? 'first' : s.visual >= 3 ? 'last' : 'worth');
+      if (dir === 'down' && provenFor(s, part) && s.proof) why += ' ' + s.proof;
+      else if (dir === 'down' && weakFor(s, part)) why += ' Shared Dialed results show this gives very little frame rate, so it comes after the settings that do.';
       var conf, confWhy;
       if (s.unverified && !(ev && ev.helped > 0)) { conf = 'low'; confWhy = 'How this setting behaves in this sim is not confirmed yet, so treat it as a good guess.'; }
       else if (ev && ev.noEffect > 0 && !ev.helped) { conf = 'low'; confWhy = 'This showed no effect on your PC earlier.'; }
       else if (ev && ev.helped > 0 && !ev.hurt && diagGood) { conf = 'high'; confWhy = 'This helped on your PC in an earlier round.'; }
+      else if (diagGood && dir === 'down' && provenFor(s, part)) { conf = 'medium'; confWhy = 'Shared Dialed results from other PCs back this up. The size of the gain on your PC is an estimate until you test it.'; }
       else if (diagGood && relief >= 2) { conf = 'medium'; confWhy = 'Heavy on the part limiting you. The size of the gain is an estimate until you test it.'; }
       else { conf = 'low'; confWhy = issues.length ? 'Less certain because ' + issues.join(' and ') + '.' : 'Only a light effect on the part limiting you.'; }
       changes.push({ key: s.key, name: s.name, scope: s.scope, section: s.section || section || 'Graphics Options', from: from, to: to,
         fromLabel: label(s, from), toLabel: label(s, to), dir: dir, why: why, cpu: s.cpu, gpu: s.gpu, vram: s.vram, visual: s.visual,
-        relief: relief, tier: tier, confidence: conf, confWhy: confWhy,
+        relief: relief, tier: tier, confidence: conf, confWhy: confWhy, proven: dir === 'down' && !!provenFor(s, part),
         score: dir === 'up' ? s.visual / (s.cpu + s.gpu + 0.5) * histWeight(mem, s.key) : part ? benefit(s, part) : 0 });
     }
     function candidates(dir) {
