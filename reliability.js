@@ -32,6 +32,8 @@
       var sec = seconds(c), cut = c.trimmed;
       if (cut) add('info', label(i) + [cut.startSec ? 'started with ' + cut.startSec.toFixed(1) + ' seconds' : '', cut.endSec ? 'ended with ' + cut.endSec.toFixed(1) + ' seconds' : ''].filter(Boolean).join(' and ') +
         ' held at about 30 FPS. That looks like the game not being the window you were in, which many games slow down for, so Dialed left that part out. Click into the game before you start a capture.');
+      if (c.otherChains) add('info', label(i) + 'also held ' + c.otherChains.frames + ' frames from ' + (c.otherChains.chains > 1 ? c.otherChains.chains + ' other windows' : 'a second window') + ' of the game running at the same time. ' +
+        'Dialed measured only the main one, so the numbers match what you see in the game. This often happens with several screens, or when the game is not on the Windows main display.');
       if (sec < 40) add('warn', label(i) + 'is only ' + Math.round(sec) + ' seconds. Aim for 60, so a few unlucky moments do not decide the result.');
       // repeated near-second freezes: the game lost focus (clicked or switched out), paused or was minimised, so the run is not driving
       var freezes = c.ft.filter(function (f) { return f >= 400; }).length;

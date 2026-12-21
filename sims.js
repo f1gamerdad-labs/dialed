@@ -16,6 +16,7 @@
   var tEVO = isNode ? require('./settings-table-evo.js') : root.SETTINGS_TABLE_EVO;
   var tACR = isNode ? require('./settings-table-acrally.js') : root.SETTINGS_TABLE_ACRALLY;
   var tIRVR = isNode ? require('./settings-table-iracing-vr.js') : root.SETTINGS_TABLE_IRACING_VR;
+  var tLMUVR = isNode ? require('./settings-table-lmu-vr.js') : root.SETTINGS_TABLE_LMU_VR;
 
   // ---------- iRacing ----------
   var iracing = {
@@ -23,7 +24,7 @@
     process: 'iRacingSim64DX11.exe',
     steamAppId: null,
     table: tIR,
-    vrTable: tIRVR,   // used while the OpenXR file is the one loaded (tester switch --enable-vr)
+    vrTable: tIRVR,   // used while the OpenXR file is the one loaded
     files: [{
       id: 'main', name: 'rendererDX11Monitor.ini', label: 'iRacing graphics file',
       hint: 'Found in Documents\\iRacing. Use the file that was active when you made the captures.',
@@ -36,7 +37,7 @@
       { id: 'driving', label: 'Driving', section: 'Graphics Options', hint: 'Capture while driving on track. Changes go to your normal driving settings.' },
       { id: 'replay', label: 'Replay', section: 'Replay Graphics', hint: 'Capture while a replay is playing. Changes go to the replay settings only, so your driving settings stay as they are.' }
     ],
-    // VR (beta, tester switch --enable-vr): the OpenXR file can be chosen; the OpenVR file never can.
+    // VR (switched on by the Windows app): the OpenXR file can be chosen; the OpenVR file never can.
     vrEnabled: false,
     isVrFile: function (n) { return /OpenVR/i.test(n) || (!iracing.vrEnabled && /OpenXR/i.test(n)); },
     isVrActiveFile: function (n) { return iracing.vrEnabled && /OpenXR/i.test(n); },
@@ -63,17 +64,27 @@
     if (parseFloat(v['VSyncMode']) > 0 && refresh > 0) cap = isFinite(cap) ? Math.min(cap, refresh) : refresh;
     return { cap: cap, refresh: refresh };
   }
+  // LMU in VR: advice for things Dialed does not change (it never changes the headset software). d is the diagnosis.
+  function lmuVrNotes(ini, d) {
+    var out = [], g = (ini && ini['Graphic Options']) || {};
+    if (d && d.limiter === 'cap' && d.gpuHeadroom && d.vram === 'ok')
+      out.push('You are holding your headset target with graphics card time to spare, and graphics memory is not full. In VR the best use of that is a sharper image: raise the per-app resolution or image quality for LMU one step in your headset software (in Pimax Play: Settings, Image/Performance, Custom application configuration), then capture again.');
+    if (g['VR Enable Hidden Area Mask'] !== undefined && parseFloat(g['VR Enable Hidden Area Mask']) === 0)
+      out.push('VR hidden area mask is off in LMU. LMU says turning it on may improve VR performance, because it skips the parts of the image the lenses never show. It is in Settings.JSON as "VR Enable Hidden Area Mask"; Dialed leaves it to you.');
+    return out;
+  }
   var lmu = {
     id: 'lmu', name: 'Le Mans Ultimate', short: 'LMU',
     process: 'Le Mans Ultimate.exe',
     steamAppId: '2399420',
     table: tLMU,
+    vrTable: tLMUVR,  // used while Config_DX11_VR.ini is the video file loaded
     files: [
       {
         id: 'video', name: 'Config_DX11.ini', label: 'LMU video settings', rel: 'UserData\\Config_DX11.ini',
         hint: 'In the LMU folder under UserData. (Not the _VR one.)',
         sections: ['COMPONENTS'],
-        match: function (n) { return /^Config_DX11\.ini$/i.test(n); },
+        match: function (n) { return /^Config_DX11\.ini$/i.test(n) || (lmu.vrEnabled && /^Config_DX11_VR\.ini$/i.test(n)); },
         parse: function (t) { return core.parseLmuIni(t); },
         patch: function (t, changes, section) { return core.patchLmuIni(t, changes, section); }
       },
@@ -87,7 +98,27 @@
       }
     ],
     modes: [{ id: 'driving', label: 'Driving', section: 'Graphic Options', hint: 'Capture while driving on track. The changes also apply to replays, because LMU uses one set of graphics settings for both.' }],
-    isVrFile: function (n) { return /_VR/i.test(n); },
+    // VR (switched on by the Windows app, since 1.3.0): Config_DX11_VR.ini takes the video file's place, and the Windows app swaps LMU's shared
+    // Graphic Options between a monitor set and a VR set (app\LmuVr.cs), so tuning one never changes the other.
+    vrEnabled: false,
+    isVrFile: function (n) { return /_VR/i.test(n) && !(lmu.vrEnabled && /^Config_DX11_VR\.ini$/i.test(n)); },
+    isVrActiveFile: function (n) { return lmu.vrEnabled && /^Config_DX11_VR\.ini$/i.test(n); },
+    // In OpenXR LMU presents its desktop mirror window once per headset frame, so PresentMon measures it through that window, but LMU hardly
+    // updates a window that cannot be seen (20 Dec: 32 frames in 60 s with Dialed over it, every frame with it in view)
+    vrMirror: true,
+    vrFileName: 'Config_DX11_VR.ini',
+    // names only the files the ticked changes write: video keys (COMPONENTS) go to Config_DX11_VR.ini, Graphic Options to the VR graphics set
+    vrScopeLine: function (changes) {
+      var video = (changes || []).some(function (c) { return c && c.section === 'COMPONENTS'; });
+      var set = (changes || []).some(function (c) { return c && c.section !== 'COMPONENTS'; });
+      return 'These changes go to ' + (video && set ? 'LMU\'s VR video file (Config_DX11_VR.ini) and your VR graphics set'
+        : video ? 'LMU\'s VR video file (Config_DX11_VR.ini)' : 'your VR graphics set') + '. Your monitor graphics stay as they are.';
+    },
+    // shown on the start screen in place of the general VR note (index.html #startVrNote) when LMU and VR are chosen
+    vrStartNote: '<b>LMU in VR:</b> Dialed keeps your monitor and VR graphics apart and swaps them for you, because LMU shares one set of graphics options between the two. ' +
+      'Keep LMU\'s window visible on your monitor while you capture. Tested on a Pimax Dream Air only: other headsets should work, but the results can\'t be guaranteed. ' +
+      'Please use Share my result after each round.',
+    vrNotes: lmuVrNotes,
     note: '<b>Driving and replays use the same settings in LMU.</b> Unlike iRacing, LMU has no separate replay graphics, so every change you apply affects both. ' +
       'A few settings only matter in replays or the garage (for example Replay Extra Visible Vehicles); this tool leaves those alone.',
     scopeLine: function () { return 'LMU has one set of graphics settings, so every change below applies to both driving and replays.'; },

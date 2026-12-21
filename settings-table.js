@@ -16,6 +16,9 @@
      weak             : shared results show almost no gain (true, or a list of parts such as ['gpu']); these come after the rest.
    proven / weak / noRaise on sky update rate and static shadow resolution come from 268 shared Dialed rounds
    (community\reports\analysis-2026-12-16.md). Re-check them when that analysis is refreshed.
+   1.3.0 (321 rounds, 109 processor-limited iRacing rounds, ridge regression per turn-down step, 20 Dec 2026):
+   object detail +6.4% average / +7.8% 1% low, night shadow maps +5.7 / +6.7, sky update rate +5.9 / +4.8, but static shadow
+   resolution only +2.6 average and -4 on 1% lows, so it no longer comes first (it stays never-raised).
 
    The cpu/gpu/vram/visual numbers are DRAFT estimates and need checking against test captures. */
 (function (root) {
@@ -35,7 +38,7 @@
       { key: 'MaxPitObjsToDraw', name: 'Max pit objects drawn', cpu: 2, gpu: 1, vram: 0, visual: 1, levels: [0, 10, 20, 30, 40, 64, 96, 192], proven: { cpu: 6 }, weak: ['gpu'], proof: 'Shared Dialed results show a small but real gain on processor-limited PCs.' },
 
       // --- World detail (mostly processor) ---
-      { key: 'ObjectDetail', name: 'Object detail', cpu: 2, gpu: 1, vram: 0, visual: 2, levels: [0, 1, 2], labels: LMH, proven: { cpu: 7 }, proof: 'Turning this down helped in 13 of 24 shared Dialed tests, most of all on processor-limited PCs.' },
+      { key: 'ObjectDetail', name: 'Object detail', cpu: 2, gpu: 1, vram: 0, visual: 2, levels: [0, 1, 2], labels: LMH, proven: { cpu: 10 }, proof: 'Turning this down helped in 12 of 22 shared Dialed tests on processor-limited PCs and made things worse in only 2. It is the most reliable processor setting in the results.' },
       { key: 'PitObjectDetail', name: 'Pit object detail', cpu: 2, gpu: 1, vram: 0, visual: 1, levels: [0, 1, 2, 3], labels: OLMH, weak: true },
       { key: 'GrandstandDetail', name: 'Grandstand detail', cpu: 1, gpu: 1, vram: 0, visual: 1, levels: [0, 1, 2], labels: LMH, weak: true },
       { key: 'CrowdDetail', name: 'Crowd detail', cpu: 1, gpu: 1, vram: 1, visual: 1, levels: [0, 1, 2, 3], labels: OLMH, noRaise: true, weak: true },
@@ -43,15 +46,15 @@
       { key: 'FoliageDetail', name: 'Foliage detail', cpu: 1, gpu: 2, vram: 0, visual: 2, levels: [0, 1, 2, 3], labels: OLMH },
       { key: 'CarDetail', name: 'Car detail', cpu: 1, gpu: 2, vram: 1, visual: 2, levels: [0, 1, 2], labels: LMH, min: 1, proven: { gpu: 6 }, proof: 'High to Medium helped in 12 of 15 shared Dialed tests and never made things worse.' },
       { key: 'ParticleDetail', name: 'Particle detail', cpu: 2, gpu: 1, vram: 0, visual: 1, levels: [0, 1, 2], labels: LMH },
-      { key: 'SkyRefreshRate', name: 'Sky and cloud update rate', cpu: 1, gpu: 1, vram: 0, visual: 1, levels: [0, 1, 2], labels: LMH, noRaise: true, proven: { cpu: 8 }, proof: 'Shared Dialed results show this is one of the biggest levers on processor-limited PCs.' },
+      { key: 'SkyRefreshRate', name: 'Sky and cloud update rate', cpu: 1, gpu: 1, vram: 0, visual: 1, levels: [0, 1, 2], labels: LMH, noRaise: true, proven: { cpu: 6 }, proof: 'Shared Dialed results show a steady gain on processor-limited PCs, for both the average and the 1% lows.' },
 
       // --- Shadows and reflections (processor and graphics card) ---
       { key: 'DynamicShadowMaps', name: 'Dynamic object shadows', cpu: 3, gpu: 2, vram: 1, visual: 3, levels: [0, 1], labels: OFF_ON },
       { key: 'DynamicShadowRes', name: 'Dynamic shadow resolution', cpu: 2, gpu: 2, vram: 2, visual: 2, levels: [0, 1, 2, 3, 4], requires: { DynamicShadowMaps: 1 }, proven: { cpu: 10 }, proof: 'One step down helped in 10 of 14 shared Dialed tests, and it is the biggest lever on processor-limited PCs.' },
       { key: 'ShadowMapType', name: 'Shadow maps and cloud shadows', cpu: 1, gpu: 2, vram: 1, visual: 3, levels: [0, 1], labels: OFF_ON, proven: { gpu: 7 }, proof: 'Turning this off helped in 5 of 8 shared Dialed tests and never made things worse.' },
       { key: 'ShadowDetail', name: 'Maximum shadows', cpu: 2, gpu: 1, vram: 0, visual: 1, levels: [0, 1], labels: OFF_ON },
-      { key: 'StaticShadowRes', name: 'Static shadow resolution', cpu: 2, gpu: 1, vram: 2, visual: 1, levels: [0, 1, 2, 3, 4], noRaise: true, proven: { cpu: 9 }, proof: 'Shared Dialed results show shadow resolution is one of the biggest levers on processor-limited PCs.' },
-      { key: 'DNSMEnable', name: 'Night shadow maps', cpu: 2, gpu: 3, vram: 1, visual: 2, levels: [0, 1], labels: OFF_ON, proven: { gpu: 9 }, proof: 'Turning this off helped in 9 of 12 shared Dialed tests and never made things worse, with the biggest gain in 1% lows. It costs frame rate in daylight too, not only at night.' },
+      { key: 'StaticShadowRes', name: 'Static shadow resolution', cpu: 2, gpu: 1, vram: 2, visual: 1, levels: [0, 1, 2, 3, 4], noRaise: true },
+      { key: 'DNSMEnable', name: 'Night shadow maps', cpu: 2, gpu: 3, vram: 1, visual: 2, levels: [0, 1], labels: OFF_ON, proven: { gpu: 9, cpu: 7 }, proof: 'Turning this off helped in most shared Dialed tests, on processor-limited PCs as well as graphics-card-limited ones, with the biggest gain in 1% lows. It costs frame rate in daylight too, not only at night.' },
       { key: 'DNSMNumLights', name: 'Night shadow lights', cpu: 1, gpu: 2, vram: 0, visual: 1, levels: [0, 1, 2, 3, 4, 6, 8, 16, 32, 64, 128], requires: { DNSMEnable: 1 }, weak: true },
       { key: 'NumDynamicCubemaps', name: 'Dynamic cubemaps (reflections)', cpu: 3, gpu: 2, vram: 0, visual: 2, levels: [0, 1], noRaise: true },
       { key: 'NumFixedCubemaps', name: 'Fixed cubemaps (reflections)', cpu: 1, gpu: 1, vram: 0, visual: 1, levels: [0, 1], noRaise: true },

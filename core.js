@@ -15,7 +15,9 @@
     vramSize: ['gpumemorysize'],
     vramUsed: ['gpumemorysizeused'],
     frameType: ['frametype'],
-    app: ['application']
+    app: ['application'],
+    chain: ['swapchainaddress'],
+    pid: ['processid']
   };
 
   function num(v) {
@@ -35,10 +37,12 @@
     if (col.ft < 0) throw new Error('"' + name + '" does not look like a PresentMon capture (no frame time column).');
 
     var cap = { name: name, app: '', ft: [], cpuBusy: [], gpuBusy: [], gpuUtil: [], vramSize: NaN, vramUsedMax: NaN };
+    var keep = mainChain(lines, col);
     for (var r = 1; r < lines.length; r++) {
       if (!lines[r]) continue;
       var c = lines[r].split(',');
       if (col.frameType >= 0 && c[col.frameType] && c[col.frameType] !== 'Application') continue;
+      if (keep && !keep.keepSet[chainOf(c, col)]) continue;
       var ft = num(c[col.ft]);
       if (!(ft > 0)) continue;
       cap.ft.push(ft);
@@ -49,10 +53,79 @@
       if (col.vramSize >= 0) { var s = num(c[col.vramSize]); if (s > 0) cap.vramSize = s; }
       if (col.vramUsed >= 0) { var u = num(c[col.vramUsed]); if (u > 0 && !(u <= cap.vramUsedMax)) cap.vramUsedMax = u; }
     }
-    if (cap.ft.length < 300) throw new Error('"' + name + '" has too few frames (' + cap.ft.length + '). Capture at least 30 seconds on track.');
+    if (keep) cap.otherChains = keep.other;
+    if (cap.ft.length < 300) {
+      var e = new Error('"' + name + '" has too few frames (' + cap.ft.length + '). Capture at least 30 seconds on track.');
+      e.tooFew = true; e.frames = cap.ft.length; e.seconds = cap.ft.reduce(function (x, y) { return x + y; }, 0) / 1000;
+      throw e;
+    }
     trimBackgroundLimit(cap);
     return cap;
   }
+
+  // Some PCs (several screens, or the sim's window on a different screen from the Windows main display) record frames from a
+  // second swap chain of the same sim alongside the one being raced on. Each has its own frame times, so mixing them pulls the
+  // average far down (124 FPS in the game read as 45). When another chain runs at the same time as the busiest one, only the busiest
+  // is kept. Chains that follow one another (the sim rebuilt its window mid-run) are all kept, as they are the same picture.
+  // Returns null when there is nothing to leave out, else { id, other: { chains, frames } }.
+  function chainOf(c, col) { return (col.pid >= 0 ? c[col.pid] : '') + '|' + c[col.chain]; }
+  function mainChain(lines, col) {
+    if (col.chain < 0) return null;
+    var by = {}, ids = [], r, c, id;
+    for (r = 1; r < lines.length; r++) {
+      if (!lines[r]) continue;
+      c = lines[r].split(',');
+      if (col.frameType >= 0 && c[col.frameType] && c[col.frameType] !== 'Application') continue;
+      if (!(num(c[col.ft]) > 0)) continue;
+      id = chainOf(c, col);
+      if (!by[id]) { by[id] = { n: 0, first: r, last: r }; ids.push(id); }
+      by[id].n++; by[id].last = r;
+    }
+    if (ids.length < 2) return null;
+    ids.sort(function (a, b) { return by[b].n - by[a].n; });
+    // keep the busiest chain plus any that did not run alongside it
+    var main = by[ids[0]], other = { chains: 0, frames: 0 }, keepSet = {};
+    ids.forEach(function (k, i) {
+      var o = by[k];
+      if (i > 0 && Math.min(o.last, main.last) - Math.max(o.first, main.first) > 0) { other.chains++; other.frames += o.n; }
+      else keepSet[k] = 1;
+    });
+    return other.chains ? { id: ids[0], keepSet: keepSet, other: other } : null;
+  }
+
+  // A capture built from one frame-rate figure a second instead of single frames: the headset software's own log. Used for a game in VR
+  // that PresentMon measures through its desktop mirror window (LMU in OpenXR presents it once per headset frame) when that window was
+  // covered or minimised: LMU hardly updates a window that cannot be seen, so PresentMon got a few frames a second.
+  // fps: the game's frames each second, in order. cap.ft is filled with that many even frames per second so the frame-time chart and the
+  // capture checks keep working; summarise() itself uses the per-second figures (cap.sec) and never per-frame lows or stutters.
+  function secondsCapture(name, fps, extra) {
+    var cap = { name: name, app: '', perSecond: true, sec: [], ft: [], cpuBusy: [], gpuBusy: [], gpuUtil: [], vramSize: NaN, vramUsedMax: NaN };
+    (fps || []).forEach(function (a) {
+      if (!(a > 0)) return;
+      cap.sec.push(a);
+      for (var k = Math.max(1, Math.round(a)); k > 0; k--) { cap.ft.push(1000 / a); cap.cpuBusy.push(NaN); cap.gpuBusy.push(NaN); cap.gpuUtil.push(NaN); }
+    });
+    Object.keys(extra || {}).forEach(function (k) { cap[k] = extra[k]; });
+    return cap;
+  }
+  // VR at a fixed headset rate: each frame either makes its slot or waits for the next one, so frame times sit at the target's frame time or a
+  // whole slot longer, and the 1% low hardly moves (LMU at 36 of 72 Hz, 20 Dec: 21.6 FPS in both rounds while the misses fell from 72% to 65%).
+  // What changes is how many frames missed their slot: a frame over 1.25 times the target's frame time. Frame captures only (not the headset log).
+  // Returns { target, share, perCapture, spread } (spread: largest minus smallest share of the captures), or null.
+  function missedSlots(caps, target) {
+    if (!(target > 0)) return null;
+    var limit = 1000 / target * 1.25, all = 0, missed = 0, per = [];
+    (caps || []).forEach(function (c) {
+      if (c.perSecond || !c.ft || !c.ft.length) return;
+      var k = c.ft.filter(function (f) { return f > limit; }).length;
+      per.push(k / c.ft.length); all += c.ft.length; missed += k;
+    });
+    if (!all) return null;
+    return { target: target, share: missed / all, perCapture: per, spread: Math.max.apply(null, per) - Math.min.apply(null, per) };
+  }
+
+  // How the slow moments are named: per-frame 1% lows, or, from one figure a second, the slowest seconds.
+  function lowsName(m) { return m && m.perSecond ? 'slowest seconds' : '1% lows'; }
 
   // Many games drop to 30 FPS while they are not the window in use. A capture started (or ended) that way holds a steady 30 FPS for a moment
   // and then runs far faster. Those frames are the limiter, not the settings, so they are left out and noted in cap.trimmed.
@@ -112,12 +185,14 @@
       t += ft[i];
     }
     points.forEach(function (p) { p.avg = p.n ? p.avg / p.n : 0; });
-    return { seconds: total / 1000, points: points, spikes: spikes, medianMs: med, spikeAtMs: spikeAt };
+    if (cap.perSecond) spikes = [];   // one figure a second cannot show a stutter, only a slow second
+    return { seconds: total / 1000, points: points, spikes: spikes, medianMs: med, spikeAtMs: spikeAt, perSecond: !!cap.perSecond };
   }
   // Plain-language reading of a timeline. vramPressure: true when graphics memory is nearly full (from the diagnosis).
   function stutterNotes(tl, vramPressure) {
     var out = [], s = tl.spikes;
     if (!tl.points.length) return out;
+    if (tl.perSecond) { out.push('One figure a second from the headset log, so each bar is a whole second: stutters shorter than that do not show here.'); return out; }
     if (!s.length) { out.push('Smooth: no stutters in this capture.'); return out; }
     var early = s.filter(function (x) { return x.t <= 15; }).length, cpu = s.filter(function (x) { return x.side === 'cpu'; }).length, gpu = s.filter(function (x) { return x.side === 'gpu'; }).length;
     var worst = s.reduce(function (a, x) { return x.ms > a.ms ? x : a; }, s[0]);
@@ -130,6 +205,10 @@
 
   function summarise(caps) {
     if (!Array.isArray(caps)) caps = [caps];
+    var perSec = caps.filter(function (c) { return c.perSecond; }).length;
+    if (perSec && perSec < caps.length)
+      throw new Error('Some of these captures come from the headset log (one figure a second) and some from single frames. They measure differently, so analyse one kind at a time: remove the others.');
+    if (perSec) return summariseSeconds(caps);
     var ft = [], cpu = [], gpu = [], util = [], vramSize = NaN, vramUsed = NaN;
     caps.forEach(function (c) {
       ft = ft.concat(c.ft); cpu = cpu.concat(c.cpuBusy); gpu = gpu.concat(c.gpuBusy); util = util.concat(c.gpuUtil);
@@ -170,11 +249,44 @@
       medianMs: med,
       hasGpu: gpuRatio.length > n * 0.5,
       gpuLoad: pct(sorted(gpuRatio), 0.5),          // share of each frame the GPU was busy
+      gpuMs: medGpu,                                // the GPU's busy time in a typical frame (ms)
       gpuUtil: mean(util),
       spikes: spikes,
       spikesPerMin: spikes / (total / 60000),
       spikeSide: spikes ? (spikeGpu > spikeCpu ? 'gpu' : 'cpu') : null,
       slowSide: slow ? (slowGpu / slow > 0.5 ? 'gpu' : 'cpu') : null,
+      vramSizeMB: vramSize / 1048576,
+      vramUsedMB: vramUsed / 1048576,
+      vramPct: vramUsed / vramSize
+    };
+  }
+
+  // The same figures from one frame-rate figure a second (see secondsCapture). low1 is the slowest seconds: 1 second in 20 was slower than this,
+  // so it is under the goal's floor only when more than 1 second in 20 is. low01 is the slowest second. Stutters cannot be seen at this
+  // resolution and are left as NaN (not measured), and nothing here says which part of the PC is the limit.
+  function summariseSeconds(caps) {
+    var sec = [], vramSize = NaN, vramUsed = NaN;
+    caps.forEach(function (c) {
+      sec = sec.concat(c.sec);
+      if (c.vramSize > 0) vramSize = c.vramSize;
+      if (c.vramUsedMax > 0 && !(c.vramUsedMax <= vramUsed)) vramUsed = c.vramUsedMax;
+    });
+    var s = sorted(sec), n = s.length, frames = sec.reduce(function (x, y) { return x + y; }, 0);
+    var lows = caps.map(function (c) { return pct(sorted(c.sec), 0.05); });
+    var lowSpread = lows.length > 1 ? (Math.max.apply(null, lows) - Math.min.apply(null, lows)) / mean(lows) : 0;
+    return {
+      perSecond: true, source: (caps[0].headset && caps[0].headset.source) || 'headset',
+      secFps: sec,
+      frames: Math.round(frames),
+      captureCount: caps.length,
+      lowSpread: lowSpread,
+      seconds: n,
+      avgFps: n ? frames / n : NaN,
+      low1: pct(s, 0.05),
+      low01: s[0],
+      medianMs: 1000 / pct(s, 0.5),
+      hasGpu: false, gpuLoad: NaN, gpuUtil: NaN,
+      spikes: NaN, spikesPerMin: NaN, spikeSide: null, slowSide: null,
       vramSizeMB: vramSize / 1048576,
       vramUsedMB: vramUsed / 1048576,
       vramPct: vramUsed / vramSize
@@ -220,7 +332,11 @@
     var floorFps = target * goal.floor;
 
     var capped = isFinite(cap) && m.avgFps >= cap * 0.97;
-    var gpuBound = m.hasGpu ? m.gpuLoad >= 0.9 : m.gpuUtil >= 92;
+    // In VR frames are paced to the headset: a frame that just misses its slot waits for the next one, so the graphics card's share of the
+    // frame time looks smaller than it is. There its busy time is also compared with the time a frame may take at the target.
+    var budget = opts.headsetHz > 0 && target > 0 ? 1000 / target : NaN;
+    var load = m.hasGpu && isFinite(budget) && m.gpuMs > 0 ? Math.max(m.gpuLoad, m.gpuMs / budget) : m.gpuLoad;
+    var gpuBound = m.hasGpu ? load >= 0.9 : m.gpuUtil >= 92;
     var known = m.hasGpu || isFinite(m.gpuUtil);
     var limiter = capped ? 'cap' : !known ? 'unknown' : gpuBound ? 'gpu' : 'cpu';
     // Which part to relieve when frame rate needs to come up.
@@ -229,8 +345,9 @@
     return {
       cap: cap, capped: capped, target: target, goal: goal, floorFps: floorFps, vrHalf: !!opts.vrHalf, headsetHz: opts.headsetHz || 0,
       limiter: limiter, relieve: relieve,
-      deficit: floorFps / m.low1 - 1,            // > 0 means 1% lows are below the goal's floor
-      gpuHeadroom: known && (m.hasGpu ? m.gpuLoad < 0.8 : m.gpuUtil < 80),
+      deficit: floorFps / m.low1 - 1,            // > 0 means 1% lows (or, from the headset log, the slowest seconds) are below the goal's floor
+      slowShare: m.perSecond ? m.secFps.filter(function (x) { return x < floorFps; }).length / Math.max(1, m.secFps.length) : NaN,   // headset log: share of seconds under the floor
+      gpuHeadroom: known && (m.hasGpu ? load < 0.8 : m.gpuUtil < 80),
       vram: !(m.vramPct > 0) ? 'unknown' : m.vramPct >= 0.9 ? 'pressure' : m.vramPct >= 0.85 ? 'watch' : 'ok',
       stutter: m.spikesPerMin >= 6 ? 'bad' : m.spikesPerMin >= 2 ? 'some' : 'ok'
     };
@@ -285,6 +402,13 @@
     return w * Math.pow(0.8, mem.skips[key] || 0);
   }
   var TIER_ORDER = { first: 0, worth: 1, last: 2, spare: 3 };
+  // Under 35 FPS and well short of the goal, with the last two measured rounds each gaining under 5% on the average.
+  var LOW_FPS = 35;
+  function stuckLow(hist, m, d) {
+    if (!(m.avgFps > 0 && m.avgFps < LOW_FPS && d.deficit > 0.2)) return false;
+    var done = hist.filter(function (r) { return r.result && r.baseline && r.baseline.avgFps > 0 && r.result.avgFps > 0; }).slice(-2);
+    return done.length === 2 && done.every(function (r) { return r.result.avgFps / r.baseline.avgFps - 1 < 0.05; });
+  }
 
   // section: 'Graphics Options' (driving) or 'Replay Graphics' (replays). Memory and cap settings always live in Graphics Options.
   // ctx.history: earlier rounds for this section, used to rank (not just to filter) the new suggestions.
@@ -312,7 +436,12 @@
     // This PC's own history outranks the crowd: once the player has skipped a proven setting three times, or it did nothing or
     // hurt on this PC, it keeps its "do first" place but is ranked by the usual estimate again.
     function crowdHolds(s) { var e = mem.ev[s.key]; return histWeight(mem, s.key) >= 0.6 && !(e && e.hurt); }
+    // A table can also give settings an explicit order (LMU in VR, from headset tests): those come first, in that order, ahead of the estimates,
+    // unless this PC's own history says otherwise (the same rule as for proven settings). table.orderFor names the parts the order is for
+    // (LMU VR: the graphics card and its memory); relieving another part, the usual estimates rank the settings.
+    function orderOf(s, part) { return table.ordered && s.order > 0 && crowdHolds(s) && (!table.orderFor || table.orderFor.indexOf(part) >= 0) ? s.order : 0; }
     function benefit(s, part) { // cost is squared so one heavy setting outranks several light ones
+      if (orderOf(s, part)) return (1000 - orderOf(s, part)) * histWeight(mem, s.key);
       var p = provenFor(s, part);
       if (p && crowdHolds(s)) return (100 + p) * histWeight(mem, s.key);
       return s[part] * s[part] / Math.pow(s.visual + 0.5, power) * histWeight(mem, s.key) * (weakFor(s, part) ? 0.25 : 1);
@@ -324,8 +453,9 @@
       used[s.key] = true;
       var from = parseFloat(optOf(s)[s.key]), to = s.levels[toIdx];
       var relief = part ? s[part] : 0, ev = mem.ev[s.key];
-      var tier = forceTier || (dir === 'up' ? 'spare' : provenFor(s, part) ? 'first' : relief >= 2 && s.visual <= 1 && !weakFor(s, part) ? 'first' : s.visual >= 3 ? 'last' : 'worth');
-      if (dir === 'down' && provenFor(s, part) && s.proof) why += ' ' + s.proof;
+      var tier = forceTier || (dir === 'up' ? 'spare' : provenFor(s, part) || orderOf(s, part) ? 'first' : relief >= 2 && s.visual <= 1 && !weakFor(s, part) ? 'first' : s.visual >= 3 ? 'last' : 'worth');
+      if (dir === 'down' && orderOf(s, part) && table.orderWhy) why += ' ' + table.orderWhy;
+      else if (dir === 'down' && provenFor(s, part) && s.proof) why += ' ' + s.proof;
       else if (dir === 'down' && weakFor(s, part)) why += ' Shared Dialed results show this gives very little frame rate, so it comes after the settings that do.';
       var conf, confWhy;
       if (s.unverified && !(ev && ev.helped > 0)) { conf = 'low'; confWhy = 'How this setting behaves in this sim is not confirmed yet, so treat it as a good guess.'; }
@@ -408,15 +538,18 @@
       }
     }
 
+    if (d.deficit > 0 && table.ordered && table.orderFor && table.orderFor.indexOf(d.relieve) < 0 && table.orderNote)
+      notes.push(table.orderNote);
     if (d.deficit >= 0.25)
-      notes.push('Your 1% lows (' + Math.round(m.low1) + ' FPS) are a long way below the ' + Math.round(d.floorFps) +
+      notes.push('Your ' + lowsName(m) + ' (' + Math.round(m.low1) + ' FPS) are a long way below the ' + Math.round(d.floorFps) +
         ' FPS this goal needs at a ' + Math.round(d.target) + ' FPS target. These changes may not close the gap on their own. ' +
         (!table.vr ? 'A lower target or frame cap of about ' + Math.round(m.low1) + ' FPS would feel steadier on this hardware.'
+          : d.relieve === 'cpu' ? (d.vrHalf ? 'Even half your headset rate is out of reach here. ' : '') + 'The processor is the limit, so a lower render resolution will not help: fewer cars on track, or fewer of them drawn, will.'
           : d.vrHalf ? 'Even half your headset rate is out of reach with these settings. A lower render resolution would help most.'
           : 'In VR, a lower render resolution, or aiming for half your headset rate with motion smoothing, would feel steadier than chasing ' + Math.round(d.target) + ' FPS.'));
     if (table.vr && d.vrHalf)
       notes.push('You are aiming for half your headset rate (' + Math.round(d.target) + ' FPS at ' + Math.round(d.headsetHz) + ' Hz). This only works when the headset\'s motion smoothing is switched on and set to lock to half rate (Smart Smoothing in Pimax Play, Motion Smoothing in SteamVR, Application SpaceWarp or ASW on Meta). ' +
-        'Frame times need to stay steady for it to look smooth, so the 1% lows matter even more than usual. Fast-moving edges can shimmer, and there is a little extra latency.');
+        'Frame times need to stay steady for it to look smooth, so the ' + lowsName(m) + ' matter even more than usual. Fast-moving edges can shimmer, and there is a little extra latency.');
 
     // 4. Checks that apply whatever the goal.
     var vid = parseFloat(gopt.VidMemToUseMB);
@@ -439,7 +572,10 @@
     var guarded = table.settings.filter(function (s) { return (never[s.key] || noUp[s.key]) && optOf(s)[s.key] !== undefined; }).map(function (s) { return s.name; });
     if (guarded.length)
       notes.push('Not touching the settings you asked to protect: ' + guarded.join(', ') + '.');
-    if (d.limiter === 'unknown')
+    if (d.limiter === 'unknown' && m.perSecond)
+      notes.push('The headset log does not say whether the processor or the graphics card is holding the game back, so Dialed starts with the settings that cost the graphics card most. ' +
+        'If the frame rate drops mainly in traffic, the processor is the more likely limit: fewer visible cars and lower opponent detail help most there.');
+    else if (d.limiter === 'unknown')
       notes.push('This capture has no graphics card timing columns, so the tool cannot tell which part is the limit. Capture with PresentMon 2.x for a full diagnosis.');
 
     var held = Object.keys(mem.reverted).filter(function (k) {
@@ -451,11 +587,20 @@
       notes.push('Nothing in your graphics settings is left that Dialed can safely change this round' +
         (held.length ? ' (the ones you put back are left alone)' : '') + '. ' +
         (d.deficit > 0
-          ? 'Your 1% lows (' + Math.round(m.low1) + ' FPS) are still under what this goal needs' + (d.limiter === 'cpu' ? ', and the processor is the limit. ' : '. ') +
+          ? 'Your ' + lowsName(m) + ' (' + Math.round(m.low1) + ' FPS) are still under what this goal needs' + (d.limiter === 'cpu' ? ', and the processor is the limit. ' : '. ') +
             'What usually helps from here: close background programs (browsers, overlays, dashboards), race with fewer cars on the grid, cap your frame rate a little below what you hold, and check the PC check page for memory speed and power plan.'
           : 'You are meeting your goal, so there is nothing you need to give up. If you want more visual quality, try the Eye candy goal.'));
     if (changes.length && !diagGood)
       notes.push('Confidence is lower this round because ' + issues.join(' and ') + '. Capture two or three full 60 second runs for firmer advice.');
+
+    // Far below a playable rate after two rounds of small gains: more single settings will not close the gap, so say what will.
+    // In VR (headsetHz) screens and window size do not apply, and with the processor as the limit a lower resolution does not help either (LMU at 27 FPS in traffic, 20 Dec).
+    if (stuckLow((ctx && ctx.history) || [], m, d))
+      notes.push('You are still at about ' + Math.round(m.avgFps) + ' FPS after two rounds that each gained only a little. Single settings will not close a gap this big. ' + (!(d.headsetHz > 0)
+        ? 'What does: a lower resolution or render scale, fewer screens (or a smaller window across them), or a lower overall preset in the sim, then fine-tune from there with Dialed.'
+        : d.relieve === 'cpu' ? 'The processor is the limit, so a lower resolution will not help. What does: fewer AI cars in the session, or fewer of them drawn, then fine-tune from there with Dialed.'
+        : d.relieve === 'gpu' || d.relieve === 'vram' ? 'What does: a lower render resolution for this game in your headset software' + (d.vrHalf ? '' : ', or aiming for half your headset rate if your headset smooths motion') + ', then fine-tune from there with Dialed.'
+        : 'If the drops come in traffic, fewer AI cars will help most. If not, a lower render resolution for this game in your headset software will.'));
 
     // Priority order: fix first, then worth trying, then only-if-needed, then spending spare capacity; best score first within each.
     changes.sort(function (a, b) { return TIER_ORDER[a.tier] - TIER_ORDER[b.tier] || b.score - a.score; });
@@ -468,12 +613,13 @@
   function snapshot(m, names) {
     return { avgFps: m.avgFps, low1: m.low1, low01: m.low01, gpuLoad: m.gpuLoad, spikesPerMin: m.spikesPerMin,
       vramPct: isFinite(m.vramPct) ? m.vramPct : null, lowSpread: m.lowSpread || 0, captureNames: names.slice().sort(),
-      perCapture: m.captureCount > 0 ? m.seconds / m.captureCount : 0 };
+      perCapture: m.captureCount > 0 ? m.seconds / m.captureCount : 0, perSecond: !!m.perSecond, missed: m.missed || null, headset: m.headset || null };
   }
 
   // Compare new captures with the baseline of the last applied round and
   // check the .ini to see what actually got changed.
-  function assessRound(prev, m, d, ini, table, names) {
+  // earlier (optional): { avgFps, low1 } where the round before this one ended, to spot a starting point that moved between sessions.
+  function assessRound(prev, m, d, ini, table, names, earlier) {
     var b = prev.baseline;
     var sameCaptures = names.slice().sort().join('|') === b.captureNames.join('|');
     var out = { sameCaptures: sameCaptures, verdict: null, delta: null, verify: [], reverts: [], notes: [] };
@@ -488,10 +634,16 @@
       return out;
     }
 
+    if (!!b.perSecond !== !!m.perSecond) {
+      out.notes.push('The last round was measured ' + (b.perSecond ? 'from the headset log, one figure a second' : 'from single frames') + ', and these captures ' +
+        (m.perSecond ? 'from the headset log' : 'from single frames') + '. Those numbers do not compare, so there is no verdict for that round. These captures are the new starting point.');
+      return out;
+    }
+    var lows = lowsName(m);
     out.delta = { avgFps: m.avgFps - b.avgFps, low1: m.low1 - b.low1, low01: m.low01 - b.low01,
       spikesPerMin: m.spikesPerMin - b.spikesPerMin, vramPct: (b.vramPct !== null && isFinite(m.vramPct)) ? m.vramPct - b.vramPct : null };
     if (m.seconds < 45) out.notes.push('This capture is only ' + Math.round(m.seconds) +
-      ' seconds long, so the stutter count and 0.1% lows are unreliable. Capture at least 60 seconds for a fair comparison.');
+      (m.perSecond ? ' seconds long, so a few slow seconds weigh heavily. Capture at least 60 seconds for a fair comparison.' : ' seconds long, so the stutter count and 0.1% lows are unreliable. Capture at least 60 seconds for a fair comparison.'));
     // A shorter or longer capture covers a different part of the lap (or session), so the numbers are not like for like.
     var perNow = m.captureCount > 0 ? m.seconds / m.captureCount : 0;
     if (b.perCapture > 0 && perNow > 0 && Math.abs(perNow - b.perCapture) / b.perCapture > 0.25)
@@ -503,11 +655,47 @@
     var fewerStutters = b.spikesPerMin - m.spikesPerMin >= 2 && m.spikesPerMin <= b.spikesPerMin / 2;
     // A difference only counts when it is bigger than the run-to-run noise: how far the separate captures of each round differ from each other (half their range is a fair guide to how far one run strays).
     var noise = Math.max(m.lowSpread || 0, b.lowSpread || 0) / 2, thr = Math.max(0.03, noise);
-    out.verdict = rel <= -thr ? 'worse' : rel >= thr ? 'better' : 'same';
+    // At low frame rates 3% is under one frame per second, which rounds away on screen: a "better" or "worse" also needs a whole frame of change.
+    var whole = Math.abs(out.delta.low1) >= 1;
+    out.verdict = rel <= -thr && whole ? 'worse' : rel >= thr && whole ? 'better' : 'same';
+    // The "before" of this round should match the "after" of the round before it. When it is far off, something other than the
+    // settings changed between sessions (track, weather, cars, a first run while the sim was still loading), so the comparison is shaky.
+    // In VR the frame rate jumps between headset slots, so sessions differ more for the same settings: VR rounds get a wider tolerance
+    // (LMU at 36 of 72 Hz in traffic, 20 Dec: single captures 25.7 to 28.1 FPS within one round).
+    var shiftTol = prev.vr ? 0.25 : 0.15;
+    if (earlier && earlier.avgFps > 0 && b.avgFps > 0 && Math.abs(b.avgFps - earlier.avgFps) / earlier.avgFps > shiftTol) {
+      out.baselineShift = true;
+      out.notes.push('Your starting numbers for this round (' + Math.round(b.avgFps) + ' FPS average) are far from where the last round ended (' +
+        Math.round(earlier.avgFps) + ' FPS), although no settings changed in between. Something else differs between the sessions (track, weather, number of cars, ' +
+        'or a first run while the sim was still loading), so treat this result with care. Capture again in the same session and conditions for a fair comparison.');
+    }
     out.otherGain = out.verdict === 'same' && (avgUp || fewerStutters);
-    if (out.otherGain) out.notes.push('Your 1% lows are about the same, but ' + (avgUp ? 'your average rose from ' + Math.round(b.avgFps) + ' to ' + Math.round(m.avgFps) + ' FPS' : 'you have far fewer stutters') +
+    if (out.otherGain) out.notes.push('Your ' + lows + ' are about the same, but ' + (avgUp ? 'your average rose from ' + Math.round(b.avgFps) + ' to ' + Math.round(m.avgFps) + ' FPS' : 'you have far fewer stutters') +
       ', so this round did help. Keep the changes unless you notice a difference in the picture that bothers you.');
-    if (Math.abs(rel) >= 0.03 && Math.abs(rel) < thr) out.notes.push('Your 1% lows moved by about ' + Math.round(Math.abs(rel) * 100) + '%, but your separate captures differ from each other by about ' + Math.round(Math.max(m.lowSpread || 0, b.lowSpread || 0) * 100) + '%, so that is within the noise. Capture two or three clean runs each time for a firmer answer.');
+    if (Math.abs(rel) >= 0.03 && Math.abs(rel) < thr) out.notes.push('Your ' + lows + ' moved by about ' + Math.round(Math.abs(rel) * 100) + '%, but your separate captures differ from each other by about ' + Math.round(Math.max(m.lowSpread || 0, b.lowSpread || 0) * 100) + '%, so that is within the noise. Capture two or three clean runs each time for a firmer answer.');
+    // VR at a fixed headset rate (m.missed, see missedSlots): the 1% low hardly moves, so how many frames missed the headset's slot decides,
+    // judged against how far the captures within each round differ from each other (half their range, as for the 1% lows).
+    var bm = b.missed, mm = m.missed;
+    function pc(x) { return Math.round(x * 100) + '%'; }
+    if (bm && mm && bm.target === mm.target) {
+      out.delta.missed = mm.share - bm.share;
+      var dm = out.delta.missed, missNoise = Math.max(bm.spread || 0, mm.spread || 0) / 2, missFirm = Math.abs(dm) >= Math.max(0.05, missNoise);
+      var missLine = pc(bm.share) + ' of frames before, ' + pc(mm.share) + ' now';
+      if (out.verdict === 'same' && !out.otherGain && missFirm && dm < 0) {
+        out.otherGain = true;
+        out.notes.push('Your ' + lows + ' are about the same, but fewer frames missed the headset\'s rate (' + missLine + '), so this round did help. ' +
+          'In VR at a fixed rate the 1% low hardly moves: a frame either makes its slot or waits for the next one, so the share that miss is the better measure.');
+      } else if (out.verdict === 'same' && !out.otherGain && missFirm && dm > 0) {
+        out.verdict = 'worse';
+        out.worseWhy = 'More frames missed the headset\'s rate after this round (' + missLine + '), so putting this back is the safe move.';
+        out.notes.push('Your ' + lows + ' look about the same, but more frames missed the headset\'s rate (' + missLine + '). In VR that is the better measure, so this round made things worse.');
+      } else if (out.verdict === 'same' && !out.otherGain && !missFirm && missNoise > 0.05) {
+        out.unsure = true;
+        out.notes.push((dm < 0 ? 'Fewer' : 'More') + ' frames missed the headset\'s rate this round (' + missLine + '), but that is less than your captures within one round ' +
+          'differ from each other (up to ' + Math.round(Math.max(bm.spread, mm.spread) * 100) + ' points). So Dialed cannot tell yet whether these changes helped. Keep them for now, ' +
+          'and capture the same stretch of track in the same traffic each time for a firmer answer.');
+      }
+    }
 
     var inPlace = out.verify.filter(function (v) { return v.status === 'applied'; });
     var notApplied = out.verify.filter(function (v) { return v.status === 'notApplied'; });
@@ -530,8 +718,8 @@
     if (out.verdict === 'worse') {
       // a change that was itself a put-back is not offered for putting back again: that would re-apply the setting it removed
       inPlace.filter(function (v) { return byKey[v.key].dir !== 'revert'; }).forEach(function (v) {
-        out.reverts.push(revertOf(v, byKey[v.key], 'Your 1% lows went from ' + Math.round(b.low1) + ' to ' + Math.round(m.low1) +
-          ' FPS after this round, so putting this back is the safe move.', true));
+        out.reverts.push(revertOf(v, byKey[v.key], out.worseWhy || ('Your ' + lows + ' went from ' + Math.round(b.low1) + ' to ' + Math.round(m.low1) +
+          ' FPS after this round, so putting this back is the safe move.'), true));
       });
     } else if (inPlace.length) {
       var smooth = d.goal === GOALS.smooth;
@@ -546,11 +734,16 @@
       }
     }
     // No measurable gain: a change that cost some looks bought nothing, so offer to put those looks back (never ticked by default).
-    if (!out.reverts.length && out.verdict === 'same' && !out.otherGain) {
+    // In VR, only when the captures agree well enough for a gain to have shown (out.unsure: they do not). With several changes made together the
+    // gain belongs to the round, not to one setting, and the reason says so.
+    if (!out.reverts.length && out.verdict === 'same' && !out.otherGain && !out.unsure) {
+      var together = inPlace.length > 1;
       inPlace.filter(function (v) { return byKey[v.key].visual >= 1; })
         .sort(function (x, y) { return byKey[y.key].visual - byKey[x.key].visual; })
         .slice(0, 2).forEach(function (v) {
-          out.reverts.push(revertOf(v, byKey[v.key], 'No measurable gain from this change, so you can put the looks back without losing any frame rate.', false));
+          out.reverts.push(revertOf(v, byKey[v.key], together
+            ? 'This round\'s changes together gave no measurable gain, so you can put this one\'s looks back without losing measurable frame rate.'
+            : 'No measurable gain from this change, so you can put the looks back without losing measurable frame rate.', false));
         });
     }
     if (inPlace.length > 1) out.notes.push('The changes went in together, so the tool cannot tell which one helped most. ' +
@@ -982,7 +1175,7 @@
     return head + body;
   }
 
-  return { parseAcrSave: parseAcrSave, patchAcrSave: patchAcrSave, parseEvoProto: parseEvoProto,patchEvoProto: patchEvoProto, parseRaceRoomXml: parseRaceRoomXml, patchRaceRoomXml: patchRaceRoomXml, parsePmrXml: parsePmrXml, patchPmrXml: patchPmrXml, parseBeamngJson: parseBeamngJson, patchBeamngJson: patchBeamngJson, parseAccJson: parseLmuJson, patchAccJson: patchAccJson, parseAms2Xml: parseAms2Xml, patchAms2Xml: patchAms2Xml, parseCapture: parseCapture, summarise: summarise, timeline: timeline, stutterNotes: stutterNotes, parseIni: parseIni, diagnose: diagnose,
+  return { parseAcrSave: parseAcrSave, patchAcrSave: patchAcrSave, parseEvoProto: parseEvoProto,patchEvoProto: patchEvoProto, parseRaceRoomXml: parseRaceRoomXml, patchRaceRoomXml: patchRaceRoomXml, parsePmrXml: parsePmrXml, patchPmrXml: patchPmrXml, parseBeamngJson: parseBeamngJson, patchBeamngJson: patchBeamngJson, parseAccJson: parseLmuJson, patchAccJson: patchAccJson, parseAms2Xml: parseAms2Xml, patchAms2Xml: patchAms2Xml, parseCapture: parseCapture, secondsCapture: secondsCapture, lowsName: lowsName, missedSlots: missedSlots, summarise: summarise, timeline: timeline, stutterNotes: stutterNotes, parseIni: parseIni, diagnose: diagnose,
     recommend: recommend, patchIni: patchIni, patchIniUpsert: patchIniUpsert, snapshot: snapshot, assessRound: assessRound, GOALS: GOALS,
     parseLmuIni: parseLmuIni, patchLmuIni: patchLmuIni, parseLmuJson: parseLmuJson, patchLmuJson: patchLmuJson };
 });

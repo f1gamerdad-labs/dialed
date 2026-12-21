@@ -59,8 +59,22 @@
     state.iniName = loaded.map(function (f) { return state.files[f.id].name; }).join(', ') || null;
     state.iniText = loaded.length ? state.files[loaded[0].id].text : null;
     $('vrTargetField').hidden = !isVrActive(); $('vrHalfField').hidden = !isVrActive();
+    if (isVrActive() && vrPrefsFor !== state.sim.id) loadVrPrefs();
   }
-  // VR beta (tester switch): true while iRacing's OpenXR file is the one loaded
+  // The headset rate and full / half rate are remembered per sim, so LMU at 72 Hz half rate does not change iRacing's 90 Hz.
+  var vrPrefsFor = null;
+  function vrKey() { return 'dialed.vr.' + state.sim.id; }
+  function loadVrPrefs() {
+    vrPrefsFor = state.sim.id;
+    try {
+      var v = JSON.parse(localStorage.getItem(vrKey()) || 'null');
+      if (v && $('vrTarget').querySelector('option[value="' + v.hz + '"]')) $('vrTarget').value = String(v.hz);
+      if (v && (v.half === '0' || v.half === '1')) $('vrHalf').value = v.half;
+    } catch (e) { /* keep what is shown */ }
+  }
+  function saveVrPrefs() { try { localStorage.setItem(vrKey(), JSON.stringify({ hz: $('vrTarget').value, half: $('vrHalf').value })); } catch (e) { /* not remembered */ } }
+  $('vrTarget').addEventListener('change', saveVrPrefs); $('vrHalf').addEventListener('change', saveVrPrefs);
+  // VR: true while the sim's VR file is the one loaded (iRacing's OpenXR file, LMU's Config_DX11_VR.ini)
   function vrHalf() { return $('vrHalf').value === '1'; }   // aiming for half the headset rate, with the headset's motion smoothing filling in the rest
   function tableOf(sim) { return isVrActive() && sim.vrTable ? sim.vrTable : sim.table; }
   function isVrActive() {
@@ -153,7 +167,7 @@
     $('version').textContent = tableOf(sim).testedAgainst ? 'Settings table: ' + tableOf(sim).testedAgainst + '.' : '';
     $('iniEyebrow').textContent = one ? 'Your ' + sim.name + ' file' : 'Your ' + sim.name + ' files';
     $('iniDropText').innerHTML = 'Drop ' + sim.files.map(function (f) { return '<b>' + esc(f.name) + '</b>'; }).join(' and ') + ' here, or click to choose';
-    $('iniHint').innerHTML = sim.files.map(function (f) { return esc(f.label) + ': ' + esc(f.hint); }).join('<br>') + (sim.id === 'iracing' ? '' : ' VR files are not supported.');
+    $('iniHint').innerHTML = sim.files.map(function (f) { return esc(f.label) + ': ' + esc(f.hint); }).join('<br>') + (sim.id === 'iracing' || sim.vrEnabled ? '' : ' VR files are not supported.');
     $('iniInput').multiple = !one;
     $('sIniTitle').textContent = one ? 'Game file' : 'Game files';
     // the mode switch (Driving / Replay) comes from the sim
@@ -202,7 +216,8 @@
   function refresh() {
     $('capFiles').innerHTML = state.caps.map(function (c, i) {
       var s = core.summarise(c);
-      return '<li>' + esc(c.name) + ' <span class="tag">' + s.avgFps.toFixed(0) + ' FPS avg, ' + s.low1.toFixed(0) + ' 1% low, ' + s.spikesPerMin.toFixed(0) + ' stutters/min</span>' +
+      return '<li>' + esc(c.name) + ' <span class="tag">' + s.avgFps.toFixed(0) + ' FPS avg, ' + (s.perSecond ? 'slowest seconds ' + s.low1.toFixed(0) + ', from the ' + esc(s.source) + ' log, one figure a second'
+        : s.low1.toFixed(0) + ' 1% low, ' + s.spikesPerMin.toFixed(0) + ' stutters/min') + '</span>' +
         '<button class="x" data-i="' + i + '" title="Remove this capture" aria-label="Remove ' + esc(c.name) + '">&#10005;</button></li>';
     }).join('');
     $('iniFiles').innerHTML = state.sim.files.map(function (f) {
@@ -254,14 +269,20 @@
     }
     if (!prev || !a) { p.hidden = true; p.innerHTML = ''; return; }
     var b = prev.baseline, h = '<h2>Last round (round ' + (prev.no || prev.id) + '): how it went</h2>';
+    var bySec = !!m.perSecond, lows = core.lowsName(m);   // from the headset log (one figure a second): slowest seconds, no stutter count
     if (a.delta) {
       var v = VERDICT[a.verdict];
-      if (a.otherGain) v = [v[0], v[1], 'Your 1% lows barely moved, but other numbers improved.'];
+      v = [v[0], v[1], v[2].replace('1% lows', lows)];
+      if (a.otherGain) v = [v[0], v[1], 'Your ' + lows + ' barely moved, but other numbers improved.'];
+      if (a.unsure) v = ['Too close to call', '', 'The difference is smaller than how much your captures differ from each other.'];
+      if (a.worseWhy) v = [v[0], v[1], 'More frames missed the headset\'s rate.'];
       h += '<p style="margin:0 0 12px"><b class="' + v[1] + '">' + v[0] + '.</b> ' + v[2] + '</p><div class="tiles">' +
-        tile('1% low FPS', Math.round(b.low1) + ' &rarr; ' + Math.round(m.low1), '', fmtDelta(a.delta.low1, true, 0)) +
+        tile(bySec ? 'Slowest seconds' : '1% low FPS', Math.round(b.low1) + ' &rarr; ' + Math.round(m.low1), '', fmtDelta(a.delta.low1, true, 0)) +
         tile('Average FPS', Math.round(b.avgFps) + ' &rarr; ' + Math.round(m.avgFps), '', fmtDelta(a.delta.avgFps, true, 0)) +
-        tile('0.1% low FPS', Math.round(b.low01) + ' &rarr; ' + Math.round(m.low01), '', fmtDelta(a.delta.low01, true, 0)) +
-        tile('Stutters / min', b.spikesPerMin.toFixed(1) + ' &rarr; ' + m.spikesPerMin.toFixed(1), '', fmtDelta(a.delta.spikesPerMin, false, 1)) +
+        tile(bySec ? 'Slowest second' : '0.1% low FPS', Math.round(b.low01) + ' &rarr; ' + Math.round(m.low01), '', fmtDelta(a.delta.low01, true, 0)) +
+        (bySec ? '' : tile('Stutters / min', b.spikesPerMin.toFixed(1) + ' &rarr; ' + m.spikesPerMin.toFixed(1), '', fmtDelta(a.delta.spikesPerMin, false, 1))) +
+        (a.delta.missed !== undefined ? tile('Frames missing the headset rate', Math.round(b.missed.share * 100) + '% &rarr; ' + Math.round(m.missed.share * 100) + '%', '',
+          (a.delta.missed > 0 ? '+' : '') + Math.round(a.delta.missed * 100) + ' points') : '') +
         '</div>';
     }
     h += '<div class="scroll" style="margin-top:12px"><table><tr><th>Setting you changed</th><th>Change made</th><th>Now</th></tr>' +
@@ -270,8 +291,8 @@
         return '<tr><td>' + esc(v.name) + '</td><td>' + esc(c.fromLabel) + ' &rarr; ' + esc(c.toLabel) + '</td><td>' +
           (v.status === 'applied' ? '<span class="good">' : '<span class="bad">') + STATUS_TEXT[v.status] + '</span></td></tr>';
       }).join('') + '</table></div>';
-    if (a.delta && window.TunerShare) h += '<p style="margin:12px 0 0"><button class="ghost" id="shareBtn">Make a share image</button></p>';
-    if (a.delta && window.TunerCommunity && window.TunerCommunity.enabled()) h += '<p style="margin:8px 0 0"><button class="ghost" id="commBtn">Share my result (optional)</button></p>';
+    if (a.delta && !bySec && window.TunerShare) h += '<p style="margin:12px 0 0"><button class="ghost" id="shareBtn">Make a share image</button></p>';
+    if (a.delta && !bySec && window.TunerCommunity && window.TunerCommunity.enabled()) h += '<p style="margin:8px 0 0"><button class="ghost" id="commBtn">Share my result (optional)</button></p>';
     if (a.reverts.length) h += '<p style="margin:12px 0 0"><b>' + a.reverts.length + ' revert suggestion' + (a.reverts.length > 1 ? 's are' : ' is') + ' in the list below.</b></p>';
     if (a.notes.length) h += '<ul class="notes" style="margin-top:12px">' + a.notes.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul>';
     p.innerHTML = h; p.hidden = false;
@@ -279,18 +300,18 @@
     var cb = $('commBtn');
     function shareData() {
       var kept = {}; a.verify.forEach(function (v, i) { if (prev.applied[i]) kept[prev.applied[i].key] = v.status; });
-      return { simId: state.sim.id, simName: state.sim.name, mode: prev.vr ? 'VR' : currentMode().id, appVersion: window.TunerHost && window.TunerHost.contentVersion, verdict: a.verdict, before: b, after: m, applied: prev.applied, kept: kept,
+      return { simId: state.sim.id, simName: state.sim.name, mode: prev.vr ? 'VR' : currentMode().id, appVersion: window.TunerHost && window.TunerHost.contentVersion, verdict: a.verdict, otherGain: !!a.otherGain, baselineShift: !!a.baselineShift, before: b, after: m, applied: prev.applied, kept: kept,
         limiter: prev.limiter || null, runs: prev.runs || null, roundKey: prev.at, hardware: window.TunerPc && window.TunerPc.hardware ? window.TunerPc.hardware() : null };
     }
     if (cb) cb.addEventListener('click', function () { window.TunerCommunity.open(shareData()); });
-    if (a.delta && window.TunerCommunity && window.TunerCommunity.enabled() && window.TunerCommunity.autoOn()) window.TunerCommunity.auto(shareData());
+    if (a.delta && !bySec && window.TunerCommunity && window.TunerCommunity.enabled() && window.TunerCommunity.autoOn()) window.TunerCommunity.auto(shareData());   // headset-log rounds are not shared: a different measure
     var sb = $('shareBtn');
     if (sb) sb.addEventListener('click', function () {
       window.TunerShare.open({ simName: state.sim.name, verdict: a.verdict, before: { low1: b.low1, avgFps: b.avgFps, spikesPerMin: b.spikesPerMin }, after: { low1: m.low1, avgFps: m.avgFps, spikesPerMin: m.spikesPerMin }, applied: prev.applied });
     });
     if (a.delta && window.TunerCelebrate) {
       var gain = Math.round(m.low1) - Math.round(b.low1);
-      window.TunerCelebrate.round(prev.at, a.verdict, { line: '1% low FPS: ' + Math.round(b.low1) + ' &rarr; ' + Math.round(m.low1) + ' (' + (gain > 0 ? '+' : '') + gain + ')' });
+      window.TunerCelebrate.round(prev.at, a.verdict, { line: (bySec ? 'Slowest seconds: ' : '1% low FPS: ') + Math.round(b.low1) + ' &rarr; ' + Math.round(m.low1) + ' (' + (gain > 0 ? '+' : '') + gain + ')' });
     }
   }
 
@@ -307,20 +328,28 @@
     if (!state.ini[section]) { showError('These files have no "' + section + '" settings. Pick the files ' + sim.name + ' is using.'); return; }
     var goal = document.querySelector('input[name=goal]:checked').value;
     var names = state.caps.map(function (c) { return c.name; });
-    var m = core.summarise(state.caps);
+    var m;
+    try { m = core.summarise(state.caps); } catch (e) { showError(e.message); return; }   // e.g. headset-log and single-frame captures mixed
     var prefs = window.TunerPrefs ? window.TunerPrefs.forSim(sim.id) : {};   // the player's own choices: protected settings, streaming, sync, screen refresh rate
     var d = core.diagnose(m, state.ini, { goal: goal, target: isVrActive() ? parseFloat($('vrTarget').value) / (vrHalf() ? 2 : 1) : parseFloat($('target').value), vrHalf: isVrActive() && vrHalf(), headsetHz: isVrActive() ? parseFloat($('vrTarget').value) : 0, capInfo: isVrActive() ? function () { var hz = parseFloat($('vrTarget').value), t = hz / (vrHalf() ? 2 : 1); return { cap: t, refresh: hz }; } : (sim.capInfo || undefined), screenHz: isVrActive() ? 0 : prefs.screenHz });   // in VR the headset sets the rate: the flat-screen frame cap and monitor refresh do not apply
+    if (isVrActive()) {
+      m.missed = core.missedSlots(state.caps, d.target);   // VR: how many frames missed the headset's slot (the 1% low hardly moves there)
+      m.headset = { hz: parseFloat($('vrTarget').value) || null, half: vrHalf() };   // the headset target, kept with the round and sent with a shared result
+    }
     var hist = Store.load(), pi = pendingIndex(hist, sim.id, section), prev = pi >= 0 ? hist[pi] : null;
     if (prev) { prev.section = sectionOf(prev); prev.no = roundNo(hist, prev); }
     // Captures recorded before the changes were applied cannot show what the changes did (for example old files added back after applying).
     var staleRound = !!(prev && window.TunerReliability && window.TunerReliability.predates && window.TunerReliability.predates(names, prev.at));
-    var a = prev && !staleRound ? core.assessRound(prev, m, d, state.ini, tableOf(sim), names) : null;
+    // Where the round before this one ended, so a starting point that moved between sessions can be flagged.
+    var earlier = null;
+    if (prev) historyFor(sim.id, section).forEach(function (h) { if (h.at !== prev.at && h.result && h.result.avgFps > 0 && h.at < prev.at) earlier = { avgFps: h.result.avgFps, low1: h.result.low1 }; });
+    var a = prev && !staleRound ? core.assessRound(prev, m, d, state.ini, tableOf(sim), names, earlier) : null;
     // The round being reported on counts as evidence straight away (it is only saved as finished when the next round is applied),
     // so a change that just showed no effect is not pushed again, and one that helped is trusted more.
     var ctxHistory = historyFor(sim.id, section);
     if (prev && a && a.verdict) {
       var key = prev.at;
-      ctxHistory = ctxHistory.map(function (h) { return h.at === key ? Object.assign({}, h, { result: { verdict: a.verdict, otherGain: a.otherGain } }) : h; });
+      ctxHistory = ctxHistory.map(function (h) { return h.at === key ? Object.assign({}, h, { result: { verdict: a.verdict, otherGain: a.otherGain, low1: m.low1, avgFps: m.avgFps } }) : h; });
     }
     var r = core.recommend(m, d, state.ini, tableOf(sim), section, { history: ctxHistory, prefs: prefs });
     state.result = { m: m, d: d, r: r, goal: goal, names: names, section: section, sim: sim.id };
@@ -344,28 +373,37 @@
     $('resultsTitle').textContent = sim.name + (mode.id === 'replay' ? ': what your PC is doing in replays' : ': what your PC is doing');
     $('tiles').innerHTML =
       tile('Average FPS', m.avgFps.toFixed(0), '', 'Target ' + Math.round(d.target) + (isFinite(d.cap) ? ', cap ' + d.cap : ', no cap')) +
-      tile('1% low FPS', m.low1.toFixed(0), lowCls, d.goal.label + ' needs ' + Math.round(d.floorFps) + ' or more') +
-      tile('What is limiting you', d.limiter === 'cap' && isVrActive() ? 'Headset rate' : LIMIT[d.limiter][0], '', d.limiter === 'cap' && isVrActive() ? 'You are holding the frame rate you aimed for.' : LIMIT[d.limiter][1]) +
+      (m.perSecond ? tile('Slowest seconds', m.low1.toFixed(0), lowCls, d.goal.label + ' needs ' + Math.round(d.floorFps) + ' or more. ' + Math.round(d.slowShare * m.seconds) + ' of ' + m.seconds + ' seconds were under that.')
+        : tile('1% low FPS', m.low1.toFixed(0), lowCls, d.goal.label + ' needs ' + Math.round(d.floorFps) + ' or more')) +
+      tile('What is limiting you', d.limiter === 'cap' && isVrActive() ? 'Headset rate' : LIMIT[d.limiter][0], '', d.limiter === 'cap' && isVrActive() ? 'You are holding the frame rate you aimed for.' : d.limiter === 'unknown' && m.perSecond ? 'The headset log does not show it.'
+        : d.limiter === 'gpu' && isVrActive() ? 'The graphics card needs more time a frame than ' + Math.round(d.target) + ' FPS allows.' : LIMIT[d.limiter][1]) +
       tile('Graphics memory', d.vram === 'unknown' ? 'n/a' : Math.round(m.vramPct * 100) + '% full',
         { ok: 'good', watch: 'warn', pressure: 'bad', unknown: '' }[d.vram], d.vram === 'unknown' ? 'Not in this capture' : Math.round(m.vramUsedMB) + ' of ' + Math.round(m.vramSizeMB) + ' MB') +
-      tile('Stutters', m.spikesPerMin.toFixed(1) + ' / min', { ok: 'good', some: 'warn', bad: 'bad' }[d.stutter],
-        m.spikes ? 'Mostly from the ' + (m.spikeSide === 'gpu' ? 'graphics card' : 'processor') + ' side' : 'None found');
+      (m.perSecond ? tile('Stutters', 'Not measured', '', 'The headset log has one figure a second, too coarse to show them')
+        : tile('Stutters', m.spikesPerMin.toFixed(1) + ' / min', { ok: 'good', some: 'warn', bad: 'bad' }[d.stutter],
+        m.spikes ? 'Mostly from the ' + (m.spikeSide === 'gpu' ? 'graphics card' : 'processor') + ' side' : 'None found'));
 
     if (window.TunerReliability) window.TunerReliability.render(state.caps, { busy: window.TunerBusy || [] });   // can these numbers be trusted?
     if (window.TunerTimeline) window.TunerTimeline.render(state.caps, d.vram === 'pressure');   // the frame-time chart under the capture table
-    $('capTable').innerHTML = '<tr><th>Capture</th><th class="n">Length</th><th class="n">Avg FPS</th><th class="n">1% low</th><th class="n">0.1% low</th><th class="n">GPU busy</th><th class="n">Stutters / min</th></tr>' +
+    $('capTable').innerHTML = '<tr><th>Capture</th><th class="n">Length</th><th class="n">Avg FPS</th>' +
+      (m.perSecond ? '<th class="n">Slowest seconds</th><th class="n">Slowest second</th>' : '<th class="n">1% low</th><th class="n">0.1% low</th>') + '<th class="n">GPU busy</th><th class="n">Stutters / min</th></tr>' +
       state.caps.map(function (c) {
         var s = core.summarise(c);
         return '<tr><td>' + esc(c.name) + '</td><td class="n">' + s.seconds.toFixed(0) + ' s</td><td class="n">' + s.avgFps.toFixed(1) + '</td><td class="n">' + s.low1.toFixed(1) +
-          '</td><td class="n">' + s.low01.toFixed(1) + '</td><td class="n">' + (s.hasGpu ? Math.round(s.gpuLoad * 100) + '%' : 'n/a') + '</td><td class="n">' + s.spikesPerMin.toFixed(1) + '</td></tr>';
+          '</td><td class="n">' + s.low01.toFixed(1) + '</td><td class="n">' + (s.hasGpu ? Math.round(s.gpuLoad * 100) + '%' : 'n/a') + '</td><td class="n">' + (s.perSecond ? 'n/a' : s.spikesPerMin.toFixed(1)) + '</td></tr>';
       }).join('');
 
-    $('scopeLine').textContent = isVrActive() ? 'These changes go to your VR graphics file (rendererDX11OpenXR.ini) only. Your flat-screen settings stay as they are.' : sim.scopeLine(mode);
+    updateScope();
+    // the headset software's own figures for the same seconds (Pimax), next to the capture's
+    var hs = window.TunerHeadset ? window.TunerHeadset.line(state.caps) : '';
+    $('headsetLine').textContent = hs; $('headsetLine').hidden = !hs;
     renderLastRound(prev, a, m, staleRound);
     renderRows();
     // sim-specific advice that is not about frame rate, for example "this game is in exclusive full screen, so it vanishes when you click another monitor"
     var tip = sim.displayTip ? sim.displayTip(state.ini) : null;
     if (tip && r.notes.indexOf(tip) < 0) r.notes.push(tip);
+    // in VR: advice on what Dialed does not change (the headset software, settings it leaves to the player)
+    if (isVrActive() && sim.vrNotes) sim.vrNotes(state.ini, d).forEach(function (t) { if (r.notes.indexOf(t) < 0) r.notes.push(t); });
     $('notes').innerHTML = r.notes.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('');
     $('notesPanel').hidden = r.notes.length === 0;
     renderHistory();
@@ -422,11 +460,21 @@
     renderRows();
   });
   function selected() {
-    return Array.prototype.map.call($('changes').querySelectorAll('input[type=checkbox]:checked'), function (el) { return state.rows[+el.dataset.i]; });
+    // after an apply the rows are cleared while the old boxes are still in the page: those are not selections any more
+    return Array.prototype.map.call($('changes').querySelectorAll('input[type=checkbox]:checked'), function (el) { return state.rows[+el.dataset.i]; })
+      .filter(Boolean);
   }
   // In the Windows app the sim has to be closed before its settings can be changed.
   function simRunning() { var h = window.TunerHost; return !!(h && ((h.holding && h.holding[state.sim.id]) || (h.running && h.running[state.sim.id]))); }   // the game, or its launcher that keeps its own copy of the settings, is open
+  // Which files the changes go to. A sim's VR line can name only the files the ticked changes write (LMU: the VR video file, the VR graphics set, or both).
+  function updateScope() {
+    var sim = state.sim, sel = selected(), v = sim.vrScopeLine;
+    $('scopeLine').textContent = isVrActive()
+      ? (typeof v === 'function' ? v(sel.length ? sel : state.rows) : v || 'These changes go to your VR graphics file (rendererDX11OpenXR.ini) only. Your flat-screen settings stay as they are.')
+      : sim.scopeLine(currentMode());
+  }
   function updateApply() {
+    updateScope();
     var n = selected().length;
     $('apply').disabled = n === 0;
     $('apply').textContent = n ? (simRunning() ? 'Close ' + state.sim.short + ' and apply ' : 'Apply ') + n + ' selected change' + (n > 1 ? 's' : '') : 'Select at least one change';
@@ -450,6 +498,9 @@
   function apply() {
     var sel = selected();
     if (!sel.length) return;
+    // LMU in VR: the shared graphics options must hold the set for the mode being tuned, or the change would land in the other one
+    var wrongSet = window.TunerHost && window.TunerHost.lmuGuard ? window.TunerHost.lmuGuard(state.sim.id, isVrActive(), sel) : null;
+    if (wrongSet) { $('applyMsg').textContent = wrongSet; return; }
     var closeSim = simRunning(), n = sel.length, plural = n > 1 ? 's' : '', name = state.sim.name, launcher = state.sim.launcher;
     if (closeSim && window.TunerWarn) {
       window.TunerWarn.confirm({
@@ -573,6 +624,7 @@
   window.TunerApp = { roundNo: roundNo, resetResults: resetResults, updateApply: updateApply, addCaptures: addCaptures, addParsedCapture: addParsedCapture, clearCaptures: clearCaptures,
     setIni: setIni, setFile: setFile, setFiles: setFiles, setFileText: setFileText, setSim: setSim, setLogos: setLogos, setSimStatus: setSimStatus,
     onSim: function (fn) { simListeners.push(fn); }, renderSimUI: renderSimUI,
-    run: run, apply: apply, currentMode: currentMode, currentSection: currentSection, deliver: deliver, simRunning: simRunning, state: state, Store: Store, showError: showError, isVrFile: isVrFile };
+    run: run, apply: apply, currentMode: currentMode, currentSection: currentSection, deliver: deliver, simRunning: simRunning, state: state, Store: Store, showError: showError, isVrFile: isVrFile,
+    isVrActive: isVrActive, tableOf: tableOf };
 })();
 

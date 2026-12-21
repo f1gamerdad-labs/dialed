@@ -1,4 +1,4 @@
-/* Dialed - iRacing VR settings table (beta, tester switch --enable-vr).
+/* Dialed - iRacing VR settings table.
    Used when the OpenXR graphics file (rendererDX11OpenXR.ini) is the one being tuned.
 
    It starts from the flat-screen iRacing table (same keys, same file format) and then:

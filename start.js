@@ -1,5 +1,5 @@
 /* Start screen: asks what you want to tune (which sim, and monitor or VR) when Dialed opens, then sets the page up for it.
-   The VR choice only appears for a sim that supports it and only while VR is switched on (tester switch --enable-vr). */
+   The VR choice only appears for a sim that supports it (iRacing and LMU), and only in the Windows app, which switches VR on. */
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
@@ -13,6 +13,7 @@
   window.TunerStart = { sim: pick.sim, vr: false };    // what the page is set up for; the host reads it when it lists the iRacing files
 
   function liveSims() { return sims.ORDER.filter(function (id) { return !sims.SIMS[id].comingSoon; }); }
+  var vrNoteDefault = null;
   function vrAllowed(id) { var s = sims.SIMS[id]; return !!(s && s.vrTable && s.vrEnabled); }
 
   function render() {
@@ -30,6 +31,8 @@
       return '<label><input type="radio" name="startWhere" value="' + o[0] + '"' + ((pick.vr ? '1' : '0') === o[0] ? ' checked' : '') + '>' + o[1] + '</label>';
     }).join('');
     $('startVrNote').hidden = !(vr && pick.vr);
+    if (vrNoteDefault === null) vrNoteDefault = $('startVrNote').innerHTML;
+    $('startVrNote').innerHTML = (vr && sims.SIMS[pick.sim].vrStartNote) || vrNoteDefault;   // each sim's own VR note (LMU's explains its two graphics sets)
     $('startGo').textContent = 'Start with ' + sims.SIMS[pick.sim].short + (vr && pick.vr ? ' in VR' : '');
     updateChip();
   }

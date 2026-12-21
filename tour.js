@@ -18,7 +18,7 @@
       } },
     { id: 'pick', title: 'Pick your sim',
       text: 'Dialed works with iRacing, Le Mans Ultimate, Automobilista 2, Assetto Corsa, ACC, AC EVO, RaceRoom, Project Motor Racing, AC Rally, BeamNG and rFactor 2, and finds your games for you. Each sim keeps its own settings table and its own history.',
-      tip: 'VR works for iRacing only for now. Choose VR on the start screen.',
+      tip: 'VR works for iRacing and Le Mans Ultimate. Choose VR on the start screen.',
       scene: function () {
         var names = ['iRacing', 'LMU', 'AMS2', 'ACC', 'RaceRoom', 'Rally', 'BeamNG', 'rF2'];
         return '<div class="sc sc-pick"><div class="grid8">' + names.map(function (n, i) { return '<span style="--i:' + i + '"' + (i === 0 ? ' class="pick"' : '') + '>' + n + '</span>'; }).join('') + '</div></div>';

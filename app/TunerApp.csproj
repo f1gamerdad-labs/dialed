@@ -66,6 +66,8 @@
     <Content Include="..\settings-table-acrally.js" Link="web\settings-table-acrally.js" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\settings-table-evo.js" Link="web\settings-table-evo.js" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\settings-table-iracing-vr.js" Link="web\settings-table-iracing-vr.js" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\settings-table-lmu-vr.js" Link="web\settings-table-lmu-vr.js" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\headset.js" Link="web\headset.js" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\config.js" Link="web\config.js" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\version.json" Link="web\version.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\styles.css" Link="web\styles.css" CopyToOutputDirectory="PreserveNewest" />

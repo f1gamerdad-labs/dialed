@@ -40,12 +40,16 @@
   function load() { try { var v = JSON.parse(localStorage.getItem(KEY) || '{}'); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; } }
   function save(all) { try { localStorage.setItem(KEY, JSON.stringify(all)); } catch (e) { /* kept for this session only */ } }
   function app() { return root.TunerApp; }
+  // VR profiles are kept apart from monitor ones, and use the VR settings table (iRacing's OpenXR file, LMU's VR set)
+  function vrOn(A) { return !!(A.isVrActive && A.isVrActive()); }
+  function modeOf(A) { return vrOn(A) ? 'vr' : A.currentMode ? A.currentMode().id : 'driving'; }
+  function settingsOf(A) { return (A.tableOf ? A.tableOf(A.state.sim) : A.state.sim.table).settings; }
   var lastSig = '';
   function msg(t, cls) { $('profMsg').textContent = t; $('profMsg').className = 'status ' + (cls || ''); }
 
   function render() {
     var A = app(); if (!A || !$('profCard')) return;
-    var st = A.state, sim = st.sim, mode = A.currentMode ? A.currentMode().id : 'driving', list = (load()[sim.id] || []).filter(function (p) { return p.mode === mode; });
+    var st = A.state, sim = st.sim, mode = modeOf(A), list = (load()[sim.id] || []).filter(function (p) { return p.mode === mode; });
     var sig = [sim.id, mode, !!st.ini, JSON.stringify(list.map(function (p) { return p.id + p.name; }))].join('|');
     if (sig === lastSig) return;       // nothing changed: leave the buttons alone, so a click is never lost to a redraw
     lastSig = sig;
@@ -61,8 +65,8 @@
     var A = app(), st = A.state, name = ($('profName').value || '').trim().slice(0, 40);
     if (!st.ini) return;
     if (!name) { msg('Give the profile a name first.', 'warn'); return; }
-    var mode = A.currentMode ? A.currentMode().id : 'driving', section = A.currentSection();
-    var values = snapshot(st.ini, st.sim.table.settings, section);
+    var mode = modeOf(A), section = A.currentSection();
+    var values = snapshot(st.ini, settingsOf(A), section);
     if (!Object.keys(values).length) { msg('No settings were found in the file you loaded.', 'bad'); return; }
     save(add(load(), st.sim.id, mode, name, values)); $('profName').value = '';
     if (root.TunerBadges) root.TunerBadges.event('profile');
@@ -70,9 +74,11 @@
   }
 
   function doLoad(id) {
-    var A = app(), st = A.state, sim = st.sim, mode = A.currentMode ? A.currentMode().id : 'driving';
+    var A = app(), st = A.state, sim = st.sim;
     var p = (load()[sim.id] || []).filter(function (x) { return x.id === id; })[0]; if (!p || !st.ini) return;
-    var changes = diff(st.ini, sim.table.settings, A.currentSection(), p);
+    var changes = diff(st.ini, settingsOf(A), A.currentSection(), p);
+    var wrongSet = root.TunerHost && root.TunerHost.lmuGuard ? root.TunerHost.lmuGuard(sim.id, vrOn(A), changes) : null;   // LMU: the right graphics set must be in
+    if (changes.length && wrongSet) { msg(wrongSet, 'bad'); return; }
     if (!changes.length) { msg('"' + p.name + '" already matches your settings. Nothing to change.', 'good'); return; }
     var closeSim = A.simRunning(), n = changes.length, name = sim.name;
     function go() {

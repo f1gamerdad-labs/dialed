@@ -85,6 +85,9 @@ static class Paths
     public static HashSet<string> EnabledSims { get; } = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Lets iRacing's OpenXR (VR) graphics file be chosen. On since 0.10.1; the OpenVR file is still never touched.</summary>
     public static bool VrEnabled { get; set; } = true;
+    /// <summary>Le Mans Ultimate in VR, on since 1.3.0: LMU's VR video file may be chosen, and Dialed keeps separate monitor and VR graphics sets for LMU (LmuSets).
+    /// Only the self-test switches it off, to check the VR file is then refused.</summary>
+    public static bool LmuVrEnabled { get; set; } = true;
     public static string IRacingDocs => DocsOverride ?? Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "iRacing");
     public static string PresentMon => Path.Combine(AppContext.BaseDirectory, "tools", "PresentMon.exe");
@@ -465,14 +468,20 @@ static class SimService
         return r == null || sim.BackupsRel == null ? null : Path.Combine(r, sim.BackupsRel);
     }
 
-    /// <summary>Is this file name one the tool is allowed to touch for this sim? (Never VR.)</summary>
+    /// <summary>Is this file name one the tool is allowed to touch for this sim? (VR only for iRacing's OpenXR file and LMU's VR file.)</summary>
     public static bool TargetValid(SimDef sim, string name) =>
-        sim.Id == "iracing" ? IniService.IsValidName(name) : sim.Files.Any(f => f.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        sim.Id == "iracing" ? IniService.IsValidName(name) : FilesFor(sim, true).Concat(sim.Files).Any(f => f.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>LMU's VR video settings: same format as Config_DX11.ini, used in its place while LMU is tuned for VR.</summary>
+    public static readonly SimFile LmuVrVideo = new("video", "Config_DX11_VR.ini", @"UserData\Config_DX11_VR.ini");
+    /// <summary>The files a sim is tuned with. In VR, LMU's video file is its VR one (the shared Settings.JSON stays, with its graphics swapped by LmuSets).</summary>
+    public static SimFile[] FilesFor(SimDef sim, bool vr) =>
+        sim.Id == "lmu" && vr && Paths.LmuVrEnabled ? sim.Files.Select(f => f.Id == LmuVrVideo.Id ? LmuVrVideo : f).ToArray() : sim.Files;
 
     public static string? LivePath(SimDef sim, string fileName)
     {
         if (sim.Id == "iracing") return Path.Combine(Paths.IRacingDocs, fileName);
-        var f = sim.Files.FirstOrDefault(x => x.Name.Equals(fileName, StringComparison.OrdinalIgnoreCase));
+        var f = sim.Files.Concat(FilesFor(sim, true)).FirstOrDefault(x => x.Name.Equals(fileName, StringComparison.OrdinalIgnoreCase));
         return f == null ? null : FilePath(sim, f);
     }
 
@@ -579,7 +588,7 @@ static class SimService
     }
 
     // ---------- reading and writing the sim's own files ----------
-    public static object[] ReadAll(SimDef sim) => sim.Files.Select(f =>
+    public static object[] ReadAll(SimDef sim, bool vr = false) => FilesFor(sim, vr).Select(f =>
     {
         var path = FilePath(sim, f);
         bool isDefault = f.InstallRel != null;
@@ -884,7 +893,7 @@ static class Busy
     }
 }
 
-sealed record CaptureResult(string Name, string Path, string Text, double VramUsedBytes, long VramTotalBytes, string[] Busy, object? Apps = null);
+sealed record CaptureResult(string Name, string Path, string Text, double VramUsedBytes, long VramTotalBytes, string[] Busy, object? Apps = null, object? Headset = null, object? Window = null);
 
 /// <summary>
 /// Spoken cues for a capture, from short WAV files in assets\sounds (announce, 3, 2, 1, start, done, cancel, error). Any clip that is missing
@@ -936,6 +945,30 @@ static class CaptureService
     /// <summary>Several beeps one after another (a single background task, so they never overlap).</summary>
     public static void BeepSeq(params (int freq, int ms)[] notes) => Task.Run(() => { foreach (var n in notes) { try { Console.Beep(n.freq, n.ms); } catch { /* no sound device */ } } });
 
+    /// <summary>A capture engine left running by an earlier capture (Dialed closed or crashed mid-run) holds Windows' event tracing and makes
+    /// every later capture fail until the PC restarts. Only copies started from Dialed's own tools folder are stopped.</summary>
+    static void StopLeftovers()
+    {
+        foreach (var p in Process.GetProcessesByName("PresentMon"))
+        {
+            try
+            {
+                if (string.Equals(p.MainModule?.FileName, Paths.PresentMon, StringComparison.OrdinalIgnoreCase))
+                { p.Kill(true); p.WaitForExit(3000); Paths.Log_($"capture: stopped a leftover capture engine (pid {p.Id})"); }
+            }
+            catch (Exception ex) { Paths.Log_("capture: could not check a running PresentMon: " + ex.Message); }
+            finally { p.Dispose(); }
+        }
+    }
+
+    /// <summary>The first line the capture engine printed that says what went wrong, in a form short enough for a notification.</summary>
+    public static string Reason(string err)
+    {
+        var line = err.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0 && Regex.IsMatch(l, "error|fail|denied|not found|unable|cannot|could not", RegexOptions.IgnoreCase)) ?? "";
+        line = ReportService.Redact(line);
+        return line.Length > 160 ? line.Substring(0, 160) + "..." : line;
+    }
+
     public static async Task<CaptureResult> RunAsync(SimDef sim, int seconds, int countdown, Action<object> report, CancellationToken ct, AppDef[]? watch = null)
     {
         if (!File.Exists(Paths.PresentMon)) throw new FileNotFoundException("The capture engine is missing from the app folder (tools\\PresentMon.exe). Reinstall the app.");
@@ -952,6 +985,7 @@ static class CaptureService
         }
         if (simProc.HasExited) throw new InvalidOperationException($"{sim.Name} closed before the capture started.");
 
+        StopLeftovers();
         Directory.CreateDirectory(Paths.Captures);
         var name = $"capture-{sim.Id}-{DateTime.Now:yyyyMMdd-HHmmss}.csv";
         var path = Path.Combine(Paths.Captures, name);
@@ -971,8 +1005,10 @@ static class CaptureService
         proc.OutputDataReceived += (_, e) => { if (e.Data != null) err.AppendLine(e.Data); };
         proc.BeginErrorReadLine(); proc.BeginOutputReadLine();
         if (!SoundPack.Play("start")) Beep(988, 400);
+        var started = DateTime.Now;   // the headset runtime's own figures are read for the same seconds
 
         using var vram = new Vram.Sampler(simProc.Id);
+        var win = new GameWindow.Tally();   // was the game's window covered or minimised? (LMU in VR hardly updates it then)
         var usage = watch is { Length: > 0 } ? new AppUsage.Sampler(watch, sim.ProcessNames) : null;   // App Analyser only
         var sw = Stopwatch.StartNew();
         try
@@ -981,7 +1017,8 @@ static class CaptureService
             while (!exit.IsCompleted)
             {
                 vram.Sample();
-                report(new { type = "capture", phase = "recording", secondsLeft = Math.Max(0, seconds - (int)sw.Elapsed.TotalSeconds), total = seconds });
+                var hidden = win.Sample(simProc);
+                report(new { type = "capture", phase = "recording", secondsLeft = Math.Max(0, seconds - (int)sw.Elapsed.TotalSeconds), total = seconds, hidden });
                 await Task.WhenAny(exit, Task.Delay(1000, ct));
             }
             await exit;
@@ -994,13 +1031,19 @@ static class CaptureService
             throw;
         }
         var apps = usage != null ? await usage.StopAsync() : null;
+        object? headset = null;
+        try { headset = HeadsetLog.Pimax(simProc.Id, started, DateTime.Now); }
+        catch (Exception ex) { Paths.Log_("headset log not read: " + ex.Message); }
         if (!SoundPack.Play("done")) { Beep(988, 150); await Task.Delay(250, CancellationToken.None); Beep(988, 150); }
 
         if (proc.ExitCode != 0 || !File.Exists(path) || new FileInfo(path).Length < 200)
         {
-            Paths.Log_($"capture failed exit={proc.ExitCode}: {err}");
-            throw new InvalidOperationException($"The capture did not record anything. Make sure {sim.Name} is on track and showing frames, then try again.");
+            var why = Reason(err.ToString());
+            Paths.Log_($"capture failed exit={proc.ExitCode} ({(why.Length > 0 ? why : "no reason given")}): {err}");
+            throw new InvalidOperationException($"The capture did not record anything. Make sure {sim.Name} is on track and showing frames, then try again." +
+                (why.Length > 0 ? " The capture engine said: " + why : ""));
         }
-        return new CaptureResult(name, path, await File.ReadAllTextAsync(path, CancellationToken.None), vram.MaxBytes, Vram.TotalBytes(), Busy.Running(), apps);
+        if (win.HiddenSeconds > 0) Paths.Log_($"capture: the game's window was {win.Reason} for {win.HiddenSeconds} of {win.Seconds} seconds");
+        return new CaptureResult(name, path, await File.ReadAllTextAsync(path, CancellationToken.None), vram.MaxBytes, Vram.TotalBytes(), Busy.Running(), apps, headset, win.Result());
     }
 }

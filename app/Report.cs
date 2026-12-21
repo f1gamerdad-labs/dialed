@@ -42,7 +42,30 @@ static class ReportService
         if (!detailed) sb.AppendLine("Graphics " + (GpuName() ?? "unknown"));
         sb.AppendLine($"Sim {sim.Name} ({sim.Id}); last renderer file {lastIni ?? "n/a"}");
         sb.AppendLine($"Sim running now: {SimService.IsRunning(sim)}");
+        var lastErr = LastCaptureProblem();
+        if (lastErr != null) sb.AppendLine("Last capture problem: " + lastErr);
         return sb.ToString();
+    }
+
+    /// <summary>The most recent capture failure in the log from the last day (redacted, one line), so a "capture failed" report says why.</summary>
+    static string? LastCaptureProblem()
+    {
+        try
+        {
+            var p = Path.Combine(Paths.Data, "app.log");
+            if (!File.Exists(p)) return null;
+            string? found = null;
+            foreach (var l in File.ReadLines(p))
+            {
+                if (!(l.Contains("capture failed") || l.Contains("capture error"))) continue;
+                if (l.Length >= 19 && DateTime.TryParse(l.Substring(0, 19), out var at) && DateTime.Now - at > TimeSpan.FromDays(1)) continue;
+                found = l;
+            }
+            if (found == null) return null;
+            found = Redact(found);
+            return found.Length > 400 ? found.Substring(0, 400) + "..." : found;
+        }
+        catch { return null; }
     }
 
     static string? GpuName()

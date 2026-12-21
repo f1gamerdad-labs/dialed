@@ -395,13 +395,21 @@ public sealed class MainForm : Form
         return running.Count == 1 ? running[0] : currentSim;
     }
 
+    readonly System.Diagnostics.Stopwatch captureStartedAt = new();
     AppDef[]? appWatch;   // set by the page while an App Analyser test is running: record what these programs use during captures
 
     /// <param name="outsideGame">Asked for with a click in Dialed or its tray menu, so the player still has to get back into the game.</param>
     async Task ToggleCaptureAsync(bool outsideGame = false)
     {
-        if (capture != null) { Paths.Log_("capture: cancelled by hotkey or button"); capture.Cancel(); if (!SoundPack.Play("cancel")) CaptureService.BeepSeq((520, 220)); return; }
+        if (capture != null)
+        {
+            // A second press this soon is a bounce (a wheel or button box key sending two presses), not a wish to stop: several reports had captures
+            // "cancelled after a couple of seconds" with no one pressing anything.
+            if (captureStartedAt.ElapsedMilliseconds < 1500) { Paths.Log_($"capture: ignored a second press {captureStartedAt.ElapsedMilliseconds} ms after the start"); return; }
+            Paths.Log_("capture: cancelled by hotkey or button"); capture.Cancel(); if (!SoundPack.Play("cancel")) CaptureService.BeepSeq((520, 220)); return;
+        }
         capture = new CancellationTokenSource();
+        captureStartedAt.Restart();
         var sim = ChooseCaptureSim();
         if (sim != currentSim)
         {
@@ -418,7 +426,7 @@ public sealed class MainForm : Form
         try
         {
             var r = await CaptureService.RunAsync(sim, Settings.ValidCaptureSeconds(settings.CaptureSeconds), countdown, Post, capture.Token, appWatch);
-            Post(new { type = "capture", phase = "done", sim = sim.Id, name = r.Name, text = r.Text, vramUsedBytes = r.VramUsedBytes, vramTotalBytes = r.VramTotalBytes, busy = r.Busy, apps = r.Apps });
+            Post(new { type = "capture", phase = "done", sim = sim.Id, name = r.Name, text = r.Text, vramUsedBytes = r.VramUsedBytes, vramTotalBytes = r.VramTotalBytes, busy = r.Busy, apps = r.Apps, headset = r.Headset, window = r.Window });
             Notify("Capture complete", "Click to open Dialed.");
         }
         catch (OperationCanceledException) { Post(new { type = "capture", phase = "cancelled" }); Notify("Capture cancelled", "Nothing was saved."); }
@@ -693,13 +701,16 @@ public sealed class MainForm : Form
     }
 
     /// <summary>Writes the changed files of one sim (closing the sim first if asked), with backups and rollback.</summary>
-    async Task WriteFilesAsync(int id, string simId, List<(string fileId, string name, string text)> files, bool closeSim)
+    async Task WriteFilesAsync(int id, string simId, List<(string fileId, string name, string text)> files, bool closeSim, bool vr = false)
     {
         void Fail(string why) => Post(new { type = "iniWritten", id, ok = false, message = why, backup = (string?)null });
         try
         {
             var sim = SimService.ById(simId);
             if (sim == null) { Fail("Unknown sim."); return; }
+            // LMU in VR: a change to the shared Settings.JSON must land in the graphics set for the mode being tuned
+            var lmuSets = sim.Id == "lmu" && Paths.LmuVrEnabled;
+            if (lmuSets && files.Any(f => f.fileId == "graphics") && LmuSets.GuardLive(vr) is { } wrongSet) { Fail(wrongSet); return; }
             if (closeSim && SimService.Holds(sim))
             {
                 capture?.Cancel(); // never leave a capture running against a closing sim
@@ -719,11 +730,14 @@ public sealed class MainForm : Form
                 var items = new List<(SimFile, string)>();
                 foreach (var f in files)
                 {
-                    var def = sim.Files.FirstOrDefault(x => x.Id == f.fileId);
+                    var def = SimService.FilesFor(sim, vr).FirstOrDefault(x => x.Id == f.fileId);
                     if (def == null) { Fail($"{f.name} is not one of the files this tool changes for {sim.Name}."); return; }
+                    // LMU's video file is Config_DX11.ini or, in VR, Config_DX11_VR.ini: the page's file must be the one this mode writes
+                    if (sim.Id == "lmu" && !def.Name.Equals(f.name, StringComparison.OrdinalIgnoreCase)) { Fail($"{f.name} is not the file Dialed changes for {sim.Name} {(vr ? "in VR" : "on a monitor")}. Choose the start screen's matching option and try again."); return; }
                     items.Add((def, f.text));
                 }
                 r = SimService.WriteSet(sim, items);
+                if (r.ok && lmuSets && items.Any(x => x.Item1.Id == "graphics")) LmuSets.FollowLive();   // the graphics set in LMU now follows the change
             }
             Paths.Log_($"write {sim.Name}: ok={r.ok} {r.message}");
             Post(new { type = "iniWritten", id, ok = r.ok, message = r.message, backup = r.backup });
@@ -732,6 +746,62 @@ public sealed class MainForm : Form
         {
             Paths.Log_("write files failed: " + ex);
             Fail(ex.Message);
+        }
+    }
+
+    bool lmuLaunching;
+    /// <summary>LMU in VR: waits until Pimax Home has settled if Pimax Play was only just opened (PimaxStartup), then asks Steam for the "openxr" launch (+XR).</summary>
+    async Task LaunchLmuVrAsync(SimDef s)
+    {
+        if (lmuLaunching) return;
+        lmuLaunching = true;
+        var ok = false;
+        try
+        {
+            if (s.SteamAppId is { } id && id.All(char.IsDigit) && !SimService.IsRunning(s))
+            {
+                var giveUp = DateTime.Now + PimaxStartup.MaxWait + TimeSpan.FromSeconds(15);
+                while (DateTime.Now < giveUp)
+                {
+                    var (pimax, home) = PimaxStartup.Now();
+                    var wait = PimaxStartup.Wait(DateTime.Now, pimax, home);
+                    if (wait <= TimeSpan.Zero) break;
+                    var secs = (int)Math.Ceiling(wait.TotalSeconds);
+                    Post(new { type = "launchProgress", text = home == null
+                        ? $"Waiting for Pimax Home to open in the headset before starting {s.Name} (at most {secs} s). Starting a game while Pimax Home is still loading gets it closed."
+                        : $"Pimax Home is up. Starting {s.Name} in {secs} s..." });
+                    await Task.Delay(wait < TimeSpan.FromSeconds(1) ? wait : TimeSpan.FromSeconds(1));
+                }
+                ok = !SimService.IsRunning(s) && Unelevated.OpenTarget("steam://launch/" + id + "/openxr");
+            }
+        }
+        catch (Exception ex) { Paths.Log_("launch in OpenXR failed: " + ex.Message); }
+        finally { lmuLaunching = false; }
+        Paths.Log_($"launch {s.Name} in OpenXR: {ok}");
+        Post(new { type = "simLaunched", ok });
+    }
+
+    /// <summary>LMU in VR: closes LMU if asked, then swaps the graphics set (LmuSets.Switch) and tells the page what happened.</summary>
+    async Task LmuSwitchAsync(string to, bool closeSim)
+    {
+        try
+        {
+            var sim = SimService.Lmu;
+            if (!Paths.LmuVrEnabled) { Post(new { type = "lmuSwitched", ok = false, message = "LMU in VR is not switched on." }); return; }
+            if (closeSim && SimService.Holds(sim))
+            {
+                capture?.Cancel();
+                Post(new { type = "lmuSwitchProgress", text = $"Closing {sim.Name}..." });
+                var (closed, why) = await SimService.CloseAsync(sim);
+                if (!closed) { Post(new { type = "lmuSwitched", ok = false, message = why, status = LmuSets.StatusLive() }); return; }
+            }
+            var res = LmuSets.SwitchLive(to);
+            Post(new { type = "lmuSwitched", ok = res.Ok, message = res.Message, to, savedBack = res.SavedBack, seeded = res.Seeded, backup = res.Backup, status = LmuSets.StatusLive() });
+        }
+        catch (Exception ex)
+        {
+            Paths.Log_("lmu switch failed: " + ex);
+            Post(new { type = "lmuSwitched", ok = false, message = ex.Message });
         }
     }
 
@@ -806,6 +876,7 @@ public sealed class MainForm : Form
                         elevated = Unelevated.IsElevated(), docsDir = Paths.DialedDocs,
                         busy = Busy.Running(), sims = SimService.Describe(), running = SimService.RunningMap(), holding = SimService.HoldingMap(), sim = currentSim.Id,
                         enabledSims = Paths.EnabledSims.ToArray(), vrEnabled = Paths.VrEnabled,
+                        lmuVr = Paths.LmuVrEnabled, lmuSets = Paths.LmuVrEnabled ? LmuSets.StatusLive() : null,
                     });
                     break;
                 case "log": // errors from the page itself, so they end up in the same log
@@ -872,12 +943,17 @@ public sealed class MainForm : Form
                 case "readSim": // sims with fixed file locations (everything except iRacing, which has a file picker)
                 {
                     var sim = SimService.ById(r.GetProperty("sim").GetString()) ?? SimService.IRacing;
-                    Post(new { type = "simFiles", sim = sim.Id, files = SimService.ReadAll(sim) });
+                    var vr = r.TryGetProperty("vr", out var rv) && rv.ValueKind == JsonValueKind.True;   // LMU tuned for VR: its VR video file instead of the monitor one
+                    Post(new { type = "simFiles", sim = sim.Id, vr, files = SimService.ReadAll(sim, vr) });
+                    if (sim.Id == "lmu" && Paths.LmuVrEnabled) Post(new { type = "lmuSets", status = LmuSets.StatusLive() });
                     break;
                 }
                 case "launchSim": // starts a Steam game through Steam, in the user's normal (non-admin) session
                 {
                     var s = SimService.ById(r.GetProperty("sim").GetString());
+                    // LMU in VR starts through Steam's "openxr" launch option (+XR): straight to the headset's OpenXR runtime, without SteamVR
+                    var xr = s?.Id == "lmu" && Paths.LmuVrEnabled && r.TryGetProperty("vr", out var lv) && lv.ValueKind == JsonValueKind.True;
+                    if (xr) { _ = LaunchLmuVrAsync(s!); break; }
                     var ok = s != null && !s.ComingSoon && s.SteamAppId != null && s.SteamAppId.All(char.IsDigit) && !SimService.IsRunning(s)
                         && Unelevated.OpenTarget("steam://rungameid/" + s.SteamAppId);
                     Paths.Log_($"launch {s?.Name}: {ok}");
@@ -932,7 +1008,16 @@ public sealed class MainForm : Form
                     var files = r.GetProperty("files").EnumerateArray()
                         .Select(e => (e.GetProperty("fileId").GetString() ?? "", e.GetProperty("name").GetString() ?? "", e.GetProperty("text").GetString() ?? "")).ToList();
                     _ = WriteFilesAsync(r.GetProperty("id").GetInt32(), r.GetProperty("sim").GetString() ?? "iracing", files,
-                        r.TryGetProperty("closeSim", out var cs) && cs.GetBoolean());
+                        r.TryGetProperty("closeSim", out var cs) && cs.GetBoolean(), r.TryGetProperty("vr", out var wv) && wv.ValueKind == JsonValueKind.True);
+                    break;
+                }
+                case "lmuSwitch": // LMU in VR: put the monitor or the VR graphics set into Settings.JSON
+                    _ = LmuSwitchAsync(r.GetProperty("to").GetString() ?? "", r.TryGetProperty("closeSim", out var lc) && lc.GetBoolean());
+                    break;
+                case "lmuClaim": // LMU in VR: the player says which graphics are in LMU now
+                {
+                    var res = Paths.LmuVrEnabled ? LmuSets.ClaimLive(r.GetProperty("mode").GetString() ?? "") : new LmuSets.Result(false, "LMU in VR is not switched on.");
+                    Post(new { type = "lmuSwitched", ok = res.Ok, message = res.Message, claimed = true, status = Paths.LmuVrEnabled ? LmuSets.StatusLive() : null });
                     break;
                 }
                 case "startCapture": _ = ToggleCaptureAsync(outsideGame: !(r.TryGetProperty("next", out var nx) && nx.GetBoolean())); break;   // "next": the following run of three, the player is already driving
@@ -1236,6 +1321,10 @@ public sealed class MainForm : Form
             // ----- Le Mans Ultimate -----
             if (Paths.LmuOverride != null)
             {
+                // LMU in VR is on for everyone (since 1.3.0). The checks up to the VR block run with it switched off, as 1.2.0 shipped,
+                // so they prove the VR file stays refused whenever it is off; the VR block switches it back on.
+                var lmuVrDefault = Paths.LmuVrEnabled;
+                Paths.LmuVrEnabled = false;
                 var lmu = SimService.Lmu; var root = Paths.LmuOverride;
                 var vid = Path.Combine(root, @"UserData\Config_DX11.ini"); var gfx = Path.Combine(root, @"UserData\player\Settings.JSON");
                 var bdir = SimService.BackupsDir(lmu)!;
@@ -1265,7 +1354,139 @@ public sealed class MainForm : Form
                 Check("LMU: restore refuses the VR backup", !BackupService.Restore("lmu", "Config_DX11_VR 2026-11-17 17-28-48.ini").ok);
                 Check("LMU: restore refuses a path trick", !BackupService.Restore("lmu", @"..\player\Settings.JSON").ok);
                 Check("LMU: the app never lists or touches the VR config", !SimService.TargetValid(lmu, "Config_DX11_VR.ini"));
+
+                // ----- LMU in VR: the VR video file is read, written, listed and restored only while LMU in VR is on -----
+                Check("LMU VR: on by default", lmuVrDefault);
+                var vrIni = Path.Combine(root, @"UserData\Config_DX11_VR.ini");
+                int LmuListed() => BackupService.List().Count(i => (string)i.GetType().GetProperty("sim")!.GetValue(i)! == "lmu");
+                var offCount = LmuListed();
+                Check("LMU VR: switched off, LMU is read with its monitor video file even when VR is asked for", !JsonSerializer.Serialize(SimService.ReadAll(lmu, true)).Contains("Config_DX11_VR"));
+                Paths.LmuVrEnabled = true;
+                try
+                {
+                    Check("LMU VR: switched on, the VR file is valid and its backup is listed", SimService.TargetValid(lmu, "Config_DX11_VR.ini") && LmuListed() == offCount + 1, $"{offCount} -> {LmuListed()}");
+                    var readVr = JsonSerializer.Serialize(SimService.ReadAll(lmu, true));
+                    var vrText = File.ReadAllText(vrIni);
+                    Check("LMU VR: in VR, the video file read is Config_DX11_VR.ini, and the monitor read is unchanged",
+                        readVr.Contains("\"name\":\"Config_DX11_VR.ini\"") && readVr.Contains(JsonSerializer.Serialize(vrText)) && !JsonSerializer.Serialize(SimService.ReadAll(lmu)).Contains("Config_DX11_VR"));
+                    var monText = File.ReadAllText(vid);
+                    var vw = SimService.WriteSet(lmu, new[] { (SimService.FilesFor(lmu, true)[0], "VR-WRITTEN") });
+                    Check("LMU VR: a VR write changes only the VR file, with a backup of it", vw.ok && File.ReadAllText(vrIni) == "VR-WRITTEN" && File.ReadAllText(vid) == monText
+                        && vw.backup != null && Path.GetFileName(vw.backup).StartsWith("Config_DX11_VR ") && File.ReadAllText(vw.backup) == vrText, vw.message);
+                    var vrBak = Path.Combine(bdir, "Config_DX11_VR 2026-11-17 17-28-48.ini");
+                    var vrr = BackupService.Restore("lmu", "Config_DX11_VR 2026-11-17 17-28-48.ini");
+                    Check("LMU VR: a VR backup restores onto the VR file", vrr.ok && File.Exists(vrBak) && File.ReadAllText(vrIni) == File.ReadAllText(vrBak) && File.ReadAllText(vid) == monText, vrr.message);
+                }
+                finally { Paths.LmuVrEnabled = false; }
+                Check("LMU VR: switched off again, the VR file is refused", !SimService.TargetValid(lmu, "Config_DX11_VR.ini") && !BackupService.Restore("lmu", "Config_DX11_VR 2026-11-17 17-28-48.ini").ok);
+                Paths.LmuVrEnabled = lmuVrDefault;   // back to how the app runs, for the checks after this
             }
+
+            // ----- LMU in VR: the monitor and VR graphics sets, on a throwaway Settings.JSON -----
+            var setsRoot = Path.Combine(Path.GetTempPath(), "dialed-lmu-sets-" + Environment.ProcessId);
+            try
+            {
+                var ud = Path.Combine(setsRoot, "UserData"); var sj = Path.Combine(ud, @"player\Settings.JSON"); var bk = Path.Combine(ud, "Dialed Backups");
+                var sd = Path.Combine(setsRoot, "sets"); var logDir = Path.Combine(ud, "Log");
+                Directory.CreateDirectory(Path.GetDirectoryName(sj)!); Directory.CreateDirectory(logDir);
+                // a byte order mark, Windows line endings, an accented name and braces inside strings, a "Shadows" outside the block, and settings that are not in a set
+                string Json(int shadows, int tex, string ssao) => "{\r\n  \"DRIVER\": {\r\n    \"Player Name\": \"Gr\u00e9goire {x} \\\"q\\\"\"\r\n  },\r\n  \"Graphic Options\": {\r\n" +
+                    "    \"HUD file\": \"a } b { c\",\r\n    \"Max Framerate\": 0.0,\r\n    \"Max Framerate#\": \"0 to disable\",\r\n    \"Screen Space Ambient Occlusion\": " + ssao + ",\r\n" +
+                    "    \"Seat Pitch\": 1.5,\r\n    \"Shadows\": " + shadows + ",\r\n    \"Shadows#\": \"Shadow detail: 0=Off 1=Low\",\r\n    \"Texture Detail\": " + tex + "\r\n  },\r\n" +
+                    "  \"Sound Options\": {\r\n    \"Shadows\": 99\r\n  }\r\n}\r\n";
+                byte[] Bytes(string json) => new byte[] { 0xEF, 0xBB, 0xBF }.Concat(System.Text.Encoding.UTF8.GetBytes(json)).ToArray();
+                void Live(string json) => File.WriteAllBytes(sj, Bytes(json));
+                bool LiveIs(string json) => File.ReadAllBytes(sj).AsSpan().SequenceEqual(Bytes(json));
+                void Ran(string args) { foreach (var t in Directory.GetFiles(logDir)) File.Delete(t); File.WriteAllText(Path.Combine(logDir, "trace_2026_12_20_19_30_30-65.txt"), "TraceLog v1\r\n   0.73s TraceLog.cpp  214: Command line: " + args + "\r\n"); }
+                string? Set(string mode, string key) => LmuSets.LoadSet(sd, mode) is { } v && v.TryGetValue(key, out var x) ? x : null;
+
+                Live(Json(3, 2, "true")); Ran("\"\"");
+                var vals = LmuSets.Read(File.ReadAllText(sj, System.Text.Encoding.Latin1));
+                Check("LMU sets: reads only the set's settings from the Graphic Options block, each value as written",
+                    vals.Count == 4 && vals["Shadows"] == "3" && vals["Texture Detail"] == "2" && vals["Screen Space Ambient Occlusion"] == "true" && vals["Max Framerate"] == "0.0", string.Join(", ", vals.Select(kv => kv.Key + "=" + kv.Value)));
+                Check("LMU sets: LMU's last start is read from its trace (+XR and +VR are VR)", LmuSets.LastRunMode(ud) == LmuSets.Monitor && LmuSets.LastRunMode(Path.Combine(setsRoot, "nowhere")) == null);
+                Ran("\"+XR\""); File.WriteAllText(Path.Combine(logDir, "trace.txt"), "TraceLog v1\r\n   0.73s TraceLog.cpp  214: Command line: \"\"\r\n");
+                Check("LMU sets: trace.txt, the newest session, counts too", LmuSets.LastRunMode(ud) == LmuSets.Monitor);
+                Ran("\"\"");
+
+                var s0 = LmuSets.Switch(LmuSets.Vr, sj, ud, bk, sd);
+                Check("LMU sets: nothing is swapped until the player says which graphics are in LMU", !s0.Ok && LmuSets.InPlace(sd) == null && LiveIs(Json(3, 2, "true")) && !Directory.Exists(bk), s0.Message);
+                var c0 = LmuSets.Claim(LmuSets.Monitor, sj, sd);
+                Check("LMU sets: saying they are the monitor graphics saves them as the monitor set and changes no file", c0.Ok && LmuSets.InPlace(sd) == LmuSets.Monitor && Set(LmuSets.Monitor, "Shadows") == "3" && LmuSets.LoadSet(sd, LmuSets.Vr) == null && LiveIs(Json(3, 2, "true")), c0.Message);
+                var s1 = LmuSets.Switch(LmuSets.Vr, sj, ud, bk, sd);
+                Check("LMU sets: the first switch to VR starts the VR set as a copy of the current graphics and leaves the file as it was",
+                    s1.Ok && s1.Seeded && LmuSets.InPlace(sd) == LmuSets.Vr && LiveIs(Json(3, 2, "true")) && Set(LmuSets.Monitor, "Shadows") == "3" && Set(LmuSets.Vr, "Shadows") == "3"
+                    && s1.Backup != null && File.Exists(s1.Backup) && Path.GetDirectoryName(s1.Backup) == bk, s1.Message);
+
+                Live(Json(1, 2, "true")); Ran("\"+XR\"");   // shadows lowered in LMU's menu while in VR
+                var s2 = LmuSets.Switch(LmuSets.Monitor, sj, ud, bk, sd);
+                Check("LMU sets: switching back keeps the change made in VR in the VR set, and puts the monitor set back byte for byte",
+                    s2.Ok && s2.SavedBack && Set(LmuSets.Vr, "Shadows") == "1" && LiveIs(Json(3, 2, "true")) && LmuSets.InPlace(sd) == LmuSets.Monitor, s2.Message);
+
+                Live(Json(3, 0, "true")); Ran("\"+VR\"");   // LMU started in VR from Steam while the monitor set was in, and textures lowered there
+                var s3 = LmuSets.Switch(LmuSets.Vr, sj, ud, bk, sd);
+                Check("LMU sets: after a start in the other mode nothing is saved back, so the monitor set is safe",
+                    s3.Ok && !s3.SavedBack && Set(LmuSets.Monitor, "Texture Detail") == "2" && LiveIs(Json(1, 2, "true")) && File.Exists(Path.Combine(bk, Path.GetFileName(s3.Backup ?? "x"))), s3.Message);
+
+                Live(Json(0, 2, "false")); LmuSets.Follow(sj, sd);   // Dialed applied a VR round
+                Check("LMU sets: Dialed's own change follows into the set that is in LMU, and only that one",
+                    Set(LmuSets.Vr, "Shadows") == "0" && Set(LmuSets.Vr, "Screen Space Ambient Occlusion") == "false" && Set(LmuSets.Monitor, "Shadows") == "3");
+                Check("LMU sets: with the VR set in, a VR change is allowed and a monitor change is refused", LmuSets.Guard(true, sd) == null && LmuSets.Guard(false, sd) != null);
+                string StatusOf() => JsonSerializer.Serialize(LmuSets.Status(sj, ud, sd));
+                Check("LMU sets: a session from before the last swap does not count as run since", StatusOf().Contains("\"ranSinceSwitch\":false"), StatusOf());
+                System.Threading.Thread.Sleep(1100); Ran("\"+XR\"");
+                Check("LMU sets: a session after the last swap does", StatusOf().Contains("\"ranSinceSwitch\":true") && StatusOf().Contains("\"lastRun\":\"vr\""), StatusOf());
+                var s4 = LmuSets.Switch(LmuSets.Vr, sj, ud, bk, sd);
+                Check("LMU sets: switching to the set already in changes nothing", s4.Ok && LiveIs(Json(0, 2, "false")), s4.Message);
+                Live(Json(2, 1, "true"));   // another tool put the monitor graphics in behind Dialed's back
+                var c1 = LmuSets.Claim(LmuSets.Monitor, sj, sd);
+                Check("LMU sets: correcting Dialed's record keeps the VR set and saves these as the monitor set, with the old one kept",
+                    c1.Ok && LmuSets.InPlace(sd) == LmuSets.Monitor && Set(LmuSets.Monitor, "Shadows") == "2" && Set(LmuSets.Vr, "Shadows") == "0" && File.Exists(Path.Combine(sd, "monitor.previous.json")), c1.Message);
+
+                File.WriteAllText(Path.Combine(sd, "vr.json"), "{\"Saved\":\"x\",\"Values\":{\"Shadows\":\"1, \\\"Seat Pitch\\\": {\"}}");
+                var s5 = LmuSets.Switch(LmuSets.Vr, sj, ud, bk, sd);
+                Check("LMU sets: a damaged saved set is refused and the file is left alone", !s5.Ok && LiveIs(Json(2, 1, "true")) && LmuSets.InPlace(sd) == LmuSets.Monitor, s5.Message);
+                var threw = false;
+                try { LmuSets.Write(Json(0, 2, "false"), new Dictionary<string, string> { ["Shadows"] = "1 }" }); } catch (InvalidDataException) { threw = true; }
+                Check("LMU sets: only plain setting values can be written", threw);
+                File.WriteAllText(sj, "{ \"DRIVER\": { \"Player Name\": \"x\" } }");
+                var s6 = LmuSets.Switch(LmuSets.Monitor, sj, ud, bk, sd);
+                Check("LMU sets: a Settings.JSON without Graphic Options is refused and left alone", !s6.Ok && File.ReadAllText(sj) == "{ \"DRIVER\": { \"Player Name\": \"x\" } }", s6.Message);
+
+                // the Pimax runtime log: only this game's lines, inside the capture's seconds
+                var pdir = Path.Combine(setsRoot, "pimax"); Directory.CreateDirectory(pdir);
+                var t0 = new DateTime(2026, 12, 20, 17, 30, 0);
+                string L(double sec, int pid, string a) => "[" + t0.AddSeconds(sec).ToString("yy-MM-dd HH\\:mm\\:ss.fff", System.Globalization.CultureInfo.InvariantCulture) + "][23020][info][PSRV] " + pid +
+                    " Normal rendering fps:(a:" + a + ",c:72.0) Missed:(a:0,c:0,bl:0) Stale:(a:0) Discard:(a:0) GPU: 50% CPU: 60%";
+                var plog = Path.Combine(pdir, "pvr_srv_log_26-12-20-17-29-00.txt");
+                File.WriteAllLines(plog, new[] { L(-5, 4242, "30.0"), L(1, 4242, "36.0"), L(2, 999, "90.0"), L(3, 4242, "35.5"), "[26-12-20 17:30:04.000][1][info][PSRV] Performance body p1:20", L(70, 4242, "20.0") });
+                File.SetLastWriteTime(plog, t0.AddSeconds(100));
+                var got = JsonSerializer.Serialize(HeadsetLog.Pimax(4242, t0, t0.AddSeconds(60), pdir));
+                Check("Headset: the Pimax log gives this game's lines inside the capture only", got.Contains("a:36.0") && got.Contains("a:35.5") && !got.Contains("a:30.0") && !got.Contains("a:90.0") && !got.Contains("a:20.0") && !got.Contains("Performance body"), got);
+                Check("Headset: no Pimax log, or no lines for the game, gives nothing", HeadsetLog.Pimax(4242, t0, t0.AddSeconds(60), Path.Combine(setsRoot, "none")) == null && HeadsetLog.Pimax(1, t0, t0.AddSeconds(60), pdir) == null
+                    && HeadsetLog.Pimax(4242, t0.AddSeconds(200), t0.AddSeconds(260), pdir) == null);
+            }
+            catch (Exception ex) { Check("LMU sets: the test itself ran", false, ex.ToString()); }
+            finally { try { Directory.Delete(setsRoot, true); } catch { /* temp */ } }
+
+            // ----- Start LMU in VR waits for Pimax Home (20 Dec: Pimax closed LMU when Home came up after it) -----
+            var pt = new DateTime(2026, 12, 20, 21, 0, 23);   // Pimax Play opened at 21:00:23, Home appeared at 21:01:00
+            Check("Pimax wait: no Pimax running, start now", PimaxStartup.Wait(pt, null, null) == TimeSpan.Zero);
+            Check("Pimax wait: Pimax Play opened 9 s ago and no Home yet, keep waiting (20 Dec's failed launch)", PimaxStartup.Wait(pt.AddSeconds(9), pt, null) == TimeSpan.FromSeconds(66));
+            Check("Pimax wait: Home up for 5 s, wait 6 s more", PimaxStartup.Wait(pt.AddSeconds(42), pt, pt.AddSeconds(37)) == TimeSpan.FromSeconds(6));
+            Check("Pimax wait: Home up for a while, start now", PimaxStartup.Wait(pt.AddSeconds(60), pt, pt.AddSeconds(37)) == TimeSpan.Zero);
+            Check("Pimax wait: Pimax open 80 s with no Home (Home turned off), start now", PimaxStartup.Wait(pt.AddSeconds(80), pt, null) == TimeSpan.Zero);
+            // ----- the game's window: covered or minimised (LMU in VR hardly updates it then, 20 Dec 22:41) -----
+            Check("Game window: a window exactly over the game covers all of it", GameWindow.Covered(new Rectangle(0, 0, 1920, 1080), new Rectangle(0, 0, 1920, 1080)) == 1);
+            Check("Game window: Dialed over half of it covers half", Math.Abs(GameWindow.Covered(new Rectangle(0, 0, 1000, 1000), new Rectangle(500, 0, 1400, 1000)) - 0.5) < 1e-9);
+            Check("Game window: a window on another screen covers none", GameWindow.Covered(new Rectangle(0, 0, 2560, 1440), new Rectangle(2560, 0, 1920, 1080)) == 0
+                && GameWindow.Covered(Rectangle.Empty, new Rectangle(0, 0, 100, 100)) == 0);
+            var tally = new GameWindow.Tally();
+            using (var me = Process.GetCurrentProcess()) for (int k = 0; k < 3; k++) tally.Sample(me);
+            Check("Game window: reading a real window works, and nothing is reported when it was never hidden", tally.Seconds == 3 && (tally.HiddenSeconds == 0) == (tally.Result() == null),
+                "hidden " + tally.HiddenSeconds + " of " + tally.Seconds + (tally.Reason != null ? ", " + tally.Reason : ""));
+            var pn = PimaxStartup.Now();
+            Check("Pimax wait: reading this PC's Pimax processes works", true, "Pimax Play " + (pn.pimax?.ToString("HH:mm:ss") ?? "not running") + ", Pimax Home " + (pn.home?.ToString("HH:mm:ss") ?? "not running"));
 
             // ----- Automobilista 2 (--sim-ams2=<throwaway folder holding graphicsconfigdx11.xml and the VR xml files>) -----
             if (Paths.SimOverrides.TryGetValue("ams2", out var aroot))

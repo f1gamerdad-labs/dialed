@@ -113,6 +113,23 @@
           <p id="launchRow" hidden style="margin:12px 0 0"><button class="ghost" id="launchSim">Launch the game</button> <span class="hint">Starts it through Steam with Dialed already open, so the Windows permission prompt cannot freeze the game. Then set up the session above yourself: games do not let other programs pick the track and cars.</span></p>
         </div>
 
+        <!-- LMU in VR: LMU shares one set of graphics options between the monitor and VR, so Dialed keeps one of each and swaps them -->
+        <div class="card" id="lmuSetsCard" hidden>
+          <p class="eyebrow">Monitor and VR graphics</p>
+          <p style="margin:0 0 10px" id="lmuSetsState"></p>
+          <p style="margin:0 0 10px" id="lmuClaimRow" hidden><button class="ghost" id="lmuClaimMonitor">They are my monitor graphics</button> <button class="ghost" id="lmuClaimVr">They are my VR graphics</button></p>
+          <p style="margin:0 0 10px" id="lmuSwitchRow"><button class="ghost" id="lmuSetsSwitch">Use my VR graphics</button> <a href="#" class="hint" id="lmuNotRight">Not right?</a></p>
+          <p style="margin:0 0 10px"><span class="status" id="lmuSetsMsg" role="status"></span></p>
+          <p class="hint" style="margin:0">Only the graphics options are swapped. Your HUD, seat, FOV, mirrors, controls and VR menu sizes stay shared. Settings.JSON is backed up before every swap.</p>
+          <ul class="hint" id="lmuVrTips" hidden style="margin:10px 0 0;padding-left:18px">
+            <li><b>Start LMU with Steam's OpenXR option.</b> "Start LMU in VR" does this for you (it starts LMU with +XR). If you start it yourself from Steam, pick the OpenXR launch option, not SteamVR.</li>
+            <li><b>Open your headset software first.</b> With Pimax, wait until Pimax Home shows in the headset: Pimax closes a game that starts while Home is still loading. "Start LMU in VR" waits for Home if Pimax Play was only just opened.</li>
+            <li><b>Headset resolution:</b> set it per game in your headset software (in Pimax Play: Settings, Image/Performance, Custom application configuration). Dialed does not change your headset software.</li>
+            <li><b>Recenter:</b> bind a button to VR recenter in LMU's controls before you drive.</li>
+            <li><b>Capture in the car on track</b>, the same session every round, with the headset on.</li>
+          </ul>
+        </div>
+
         <div class="card" id="restoreCard" hidden>
           <p class="eyebrow">Your original settings</p>
           <p style="margin:0 0 10px"><button class="ghost" id="restoreOrig">Restore my original settings</button> <span class="status" id="restoreOrigMsg" role="status"></span></p>
@@ -198,7 +215,7 @@
         <div class="card empty" id="resultsEmpty"><img src="assets/f1gd-logo.png" alt=""><p style="margin:0" id="resultsEmptyText">Nothing to show yet. Add a capture and your settings file in Graphics setup, then press Analyse.</p></div>
 
         <div id="results" hidden>
-          <div class="card" id="sumCard"><p class="eyebrow" id="resultsTitle">What your PC is doing</p><div class="tiles" id="tiles"></div></div>
+          <div class="card" id="sumCard"><p class="eyebrow" id="resultsTitle">What your PC is doing</p><div class="tiles" id="tiles"></div><p class="hint" id="headsetLine" hidden style="margin:10px 0 0"></p></div>
           <div class="card" id="reliabCard" hidden><p class="eyebrow">Can you trust these captures?</p><p id="reliabHead" style="margin:0 0 6px;font-weight:900"></p><ul class="notes" id="reliabList"></ul></div>
           <div class="card" id="tableCard"><p class="eyebrow">Your captures</p><div class="scroll"><table id="capTable"></table></div></div>
           <div class="card" id="timelineCard"><p class="eyebrow">Your frame times</p>
@@ -347,7 +364,7 @@
       <div class="simpicker" id="startSims" role="group" aria-label="Choose your sim" style="grid-template-columns:repeat(auto-fill, minmax(120px, 1fr))"></div>
       <div id="startWhereField" hidden><p class="eyebrow">Where do you race?</p>
         <div class="seg" id="startWhere" style="margin-bottom:12px"></div>
-        <p class="hint" id="startVrNote" hidden style="margin:0 0 12px"><b>VR is for iRacing only for now.</b> It has only been tested on a Pimax Dream Air. Other headsets should work, but the results can't be guaranteed. Please share your results after each round so VR keeps improving.</p></div>
+        <p class="hint" id="startVrNote" hidden style="margin:0 0 12px"><b>VR works for iRacing and Le Mans Ultimate.</b> It has only been tested on a Pimax Dream Air. Other headsets should work, but the results can't be guaranteed. Please use Share my result after each round so VR keeps improving.</p></div>
     </div>
     <div class="modal-foot">
       <label class="hint" style="margin:0;display:flex;gap:8px;align-items:center"><input type="checkbox" id="startSkip"> Skip this screen next time</label>
@@ -484,6 +501,8 @@
 <script src="settings-table-acrally.js"></script>
 <script src="settings-table-evo.js"></script>
 <script src="settings-table-iracing-vr.js"></script>
+<script src="settings-table-lmu-vr.js"></script>
+<script src="headset.js"></script>
 <script src="looks.js"></script>
 <script src="sims.js"></script>
 <script src="app.js"></script>

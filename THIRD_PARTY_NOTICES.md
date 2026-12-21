@@ -16,4 +16,4 @@ iRacing, Le Mans Ultimate, Assetto Corsa Competizione and other simulator names 
 Dialed is an independent tool and is not affiliated with or endorsed by them. Simulator logos are shown only to
 identify which simulator you are choosing.
 
-Dialed is not a VR tool. For VR optimisation see NextLevelXR.
+NextLevelXR is a separate VR tool. Dialed is independent and does not replace it.

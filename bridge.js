@@ -12,6 +12,7 @@
   function status(text, cls) { var s = $('capStatus'); s.textContent = text; s.className = 'status ' + (cls || ''); }
   function setCapturing(on) { capturing = on; document.body.classList.toggle('capturing', !!on); $('capBtn').textContent = on ? 'Cancel capture' : 'Start capture'; }
   function sim() { return app.state.sim; }
+  function vrMirror() { return !!(sim().vrMirror && app.isVrActive && app.isVrActive()); }   // measured through its window on the monitor (LMU in VR)
 
   window.TunerHost = {
     // Writes the changed files of one sim (the app keeps backups and undoes a half-finished write).
@@ -20,7 +21,7 @@
       return new Promise(function (resolve) {
         var id = nextId++;
         pending[id] = resolve;
-        send({ type: 'writeFiles', id: id, sim: simId, files: files, closeSim: !!closeSim });
+        send({ type: 'writeFiles', id: id, sim: simId, files: files, closeSim: !!closeSim, vr: !!(app.isVrActive && app.isVrActive()) });
       });
     },
     // Reads facts about this PC for the PC check screen. Resolves { ok, facts } or { ok:false, message }.
@@ -62,8 +63,11 @@
     $('tidyCard').hidden = s.id !== 'iracing';                  // tidy-up is about iRacing's own folder
     $('capSimName').textContent = s.name;
     if (s.id === 'iracing') { if ($('iniSelect').value) send({ type: 'readIni', name: $('iniSelect').value }); }
-    else send({ type: 'readSim', sim: s.id });
+    else send({ type: 'readSim', sim: s.id, vr: wantsVr(s) });
+    renderLmuSets();
   }
+  // LMU in VR: the start screen asked for VR for this sim, so its VR video file is read instead of the monitor one
+  function wantsVr(s) { return !!(s.vrEnabled && s.vrTable && s.id !== 'iracing' && window.TunerStart && window.TunerStart.vr && window.TunerStart.sim === s.id); }
   $('iniSelect').addEventListener('change', loadSim);
   // iRacing: choose the monitor file or the VR (OpenXR) file in the list, as the start screen asked. Only when VR is switched on.
   function pickIni(last) {
@@ -75,6 +79,7 @@
     return true;
   }
   window.TunerHost.pickIni = function () {
+    if (sim().id === 'lmu') { if (sim().vrEnabled) loadSim(); return; }   // LMU reads its VR or monitor video file as the start screen asked
     if (sim().id !== 'iracing' || !window.TunerSims.SIMS.iracing.vrEnabled) return;
     if (pickIni()) loadSim();
     else if (window.TunerStart && window.TunerStart.vr) status('No VR graphics file found. Start iRacing in VR once so it creates rendererDX11OpenXR.ini.', 'warn');
@@ -87,8 +92,80 @@
   showLaunch();
   $('launchSim').addEventListener('click', function () {
     if (window.TunerHost.running[sim().id]) { status(sim().name + ' is already running.', 'warn'); return; }
-    send({ type: 'launchSim', sim: sim().id }); status('Asking Steam to start ' + sim().name + '...', '');
+    if (sim().id === 'lmu' && lmuSets && lmuWrongSet(wantsVr(sim()))) { startLmu(wantsVr(sim())); return; }   // put the right graphics set in first
+    launch();
   });
+  function launch() {
+    var vr = wantsVr(sim());
+    send({ type: 'launchSim', sim: sim().id, vr: vr }); status('Asking Steam to start ' + sim().name + (vr ? ' in VR (OpenXR)' : '') + '...', '');
+  }
+
+  // ---------- LMU in VR: the monitor and VR graphics sets ----------
+  // LMU shares one block of graphics options between the monitor and VR, so the Windows app keeps a set for each and swaps them (app\LmuVr.cs).
+  var lmuSets = null, lmuThen = null;
+  function lmuWrongSet(vr) { var p = lmuSets && lmuSets.inPlace; return vr ? p !== 'vr' : p === 'vr'; }
+  // Apply and profiles: refuse a change to the shared graphics options while the other mode's set is in LMU
+  window.TunerHost.lmuGuard = function (simId, vr, changes) {
+    var s = window.TunerSims.SIMS[simId];
+    if (simId !== 'lmu' || !s.vrEnabled || !lmuSets) return null;
+    if (changes && !changes.some(function (c) { return c.section === 'Graphic Options'; })) return null;   // video-file changes go to the right file anyway
+    if (!lmuWrongSet(vr)) return null;
+    return vr ? 'Your VR graphics are not in LMU yet, so this would also change your monitor graphics. Press "Use my VR graphics" on the Graphics setup page first.'
+      : 'Your VR graphics are in LMU right now, so this would change your VR set. Press "Use my monitor graphics" on the Graphics setup page first.';
+  };
+  function renderLmuSets() {
+    var s = sim(), on = s.id === 'lmu' && !!s.vrEnabled && !!lmuSets;
+    $('lmuSetsCard').hidden = !on;
+    if (s.id === 'lmu') $('launchSim').textContent = on && wantsVr(s) ? 'Start LMU in VR' : 'Launch ' + (s.short || s.name);   // in VR it puts the VR graphics in, then starts LMU with +XR
+    if (!on) return;
+    var vr = wantsVr(s), p = lmuSets.inPlace, wrong = lmuWrongSet(vr), ran = lmuSets.lastRun;
+    var where = { vr: 'in VR', monitor: 'on a monitor' };
+    var asking = !p || lmuAsk;
+    $('lmuClaimRow').hidden = !asking; $('lmuSwitchRow').hidden = asking;
+    if (asking) {
+      $('lmuSetsState').textContent = 'LMU uses one set of graphics options for the monitor and VR, so Dialed keeps a monitor set and a VR set and swaps them for you. ' +
+        (p ? 'Tell Dialed which graphics are in LMU now, ' : 'First, which graphics are in LMU now? ') +
+        (ran ? '(LMU was last started ' + where[ran] + '.) ' : '') + 'Dialed keeps them as that set. A set that does not exist yet starts as a copy, and Dialed lowers it from there.';
+      $('lmuVrTips').hidden = !vr;
+      return;
+    }
+    var text = 'Your ' + (p === 'vr' ? 'VR' : 'monitor') + ' graphics are in LMU now.';
+    if (p && ran && ran !== p && lmuSets.ranSinceSwitch) text += ' LMU was last started ' + where[ran] + ' while they were in, so Dialed will not save that session\'s graphics into either set at the next swap (they stay in Backups).';
+    if (wrong && vr) text += ' Put your VR graphics in before you capture and apply in VR.';
+    else if (wrong) text += ' You are tuning for a monitor, so put your monitor graphics back first.';
+    $('lmuSetsState').textContent = text;
+    var to = wrong ? (vr ? 'vr' : 'monitor') : (p === 'vr' ? 'monitor' : 'vr');
+    $('lmuSetsSwitch').textContent = to === 'vr' ? 'Use my VR graphics' : 'Use my monitor graphics';
+    $('lmuSetsSwitch').className = wrong ? 'btn' : 'ghost';
+    $('lmuSetsSwitch').dataset.to = to;
+    $('lmuVrTips').hidden = !vr;
+  }
+  function lmuSwitch(to, then) {
+    var s = sim(), close = holds('lmu');
+    function go() { lmuThen = then || null; lmuMsg(close ? 'Closing ' + s.name + '...' : 'Swapping...', ''); send({ type: 'lmuSwitch', to: to, closeSim: close }); }
+    if (close && window.TunerWarn) {
+      window.TunerWarn.confirm({ title: s.name + ' will close', lead: 'Swapping the graphics closes ' + s.name + ' right now. If you are in a session, you will leave it.',
+        steps: [s.name + ' is asked to close, the same as choosing Exit.', 'Settings.JSON is backed up first.', 'The graphics in LMU now are kept in the set they belong to.',
+          'Your ' + (to === 'vr' ? 'VR' : 'monitor') + ' graphics go in. HUD, seat, FOV, mirrors and controls are not touched.'],
+        okLabel: 'Close ' + s.short + ' and swap', cancelLabel: 'No, keep ' + s.short + ' open' }).then(function (ok) { if (ok) go(); });
+    } else go();
+  }
+  function startLmu(vr) {
+    if (!lmuSets.inPlace) { lmuMsg('First tell Dialed which graphics are in LMU now.', 'warn'); $('lmuSetsCard').scrollIntoView({ block: 'nearest' }); return; }
+    if (window.TunerHost.running.lmu) { lmuMsg(sim().name + ' is already running. Close it first, so Dialed can put your ' + (vr ? 'VR' : 'monitor') + ' graphics in.', 'warn'); return; }
+    if (lmuWrongSet(vr)) lmuSwitch(vr ? 'vr' : 'monitor', launch); else launch();
+  }
+  function lmuMsg(t, cls) { $('lmuSetsMsg').textContent = t; $('lmuSetsMsg').className = 'status ' + (cls || ''); }
+  var lmuAsk = false;   // "Not right?": ask again which graphics are in LMU (after another tool swapped them, say)
+  function lmuClaim(mode) {
+    if (holds('lmu')) { lmuMsg('Close ' + sim().name + ' first. It rewrites its settings when it exits.', 'warn'); return; }
+    lmuAsk = false; send({ type: 'lmuClaim', mode: mode });
+  }
+  $('lmuClaimMonitor').addEventListener('click', function () { lmuClaim('monitor'); });
+  $('lmuClaimVr').addEventListener('click', function () { lmuClaim('vr'); });
+  $('lmuNotRight').addEventListener('click', function (e) { e.preventDefault(); lmuAsk = true; lmuMsg('', ''); renderLmuSets(); });
+  $('lmuSetsSwitch').addEventListener('click', function () { lmuSwitch($('lmuSetsSwitch').dataset.to); });
+
 
   $('capBtn').addEventListener('click', function () { send({ type: 'startCapture' }); });
   $('openCaps').addEventListener('click', function () { send({ type: 'openFolder', which: 'captures' }); });
@@ -327,7 +404,9 @@
         // which sims are installed, their logos, and which are open
         var logos = {}, found = {};
         // tester switch (--enable-sims=...): the program says which "coming soon" sims to switch on for this run
-        window.TunerSims.SIMS.iracing.vrEnabled = !!m.vrEnabled;   // tester switch --enable-vr: iRacing's OpenXR file may be chosen
+        window.TunerSims.SIMS.iracing.vrEnabled = !!m.vrEnabled;   // iRacing's OpenXR file may be chosen
+        window.TunerSims.SIMS.lmu.vrEnabled = !!m.lmuVr;            // LMU's VR file, with separate monitor and VR graphics sets
+        lmuSets = m.lmuVr ? m.lmuSets || null : null;
         (m.enabledSims || []).forEach(function (id) { var t = window.TunerSims.SIMS[id]; if (t) { t.comingSoon = false; delete t.reason; } });
         m.sims.forEach(function (s) { simInfo[s.id] = s; if (s.logo) logos[s.id] = s.logo; found[s.id] = { found: s.found, installed: s.installed }; });
         app.setLogos(logos); app.setSimStatus(found);
@@ -351,6 +430,7 @@
         break;
       case 'simFiles': { // every other sim: the app read its files from fixed places
         if (m.sim !== sim().id) break;
+        if (m.vr !== undefined && !!m.vr !== wantsVr(sim())) break;   // an answer for the other mode (monitor / VR), asked for before the start screen changed
         var gone = m.files.filter(function (f) { return f.missing && !f.optional; });
         // optional files (Custom Shaders Patch): an override file that does not exist yet is an empty one; a missing defaults file means CSP is not installed
         m.files.forEach(function (f) {
@@ -360,6 +440,20 @@
         $('iniPanel').hidden = gone.length === 0;
         if (gone.length) status('Could not find ' + gone.map(function (f) { return f.name; }).join(' and ') + ' for ' + sim().name +
           '. Start the game once so it creates its settings, or drop the file(s) below.', 'warn');
+        break;
+      }
+      case 'lmuSets':
+        lmuSets = m.status || null; renderLmuSets();
+        break;
+      case 'lmuSwitchProgress':
+        lmuMsg(m.text, '');
+        break;
+      case 'lmuSwitched': {
+        if (m.status) lmuSets = m.status;
+        var then = lmuThen; lmuThen = null;
+        lmuMsg(m.ok ? m.message + (m.seeded ? ' It starts as a copy of your current graphics.' : '') + (m.savedBack ? ' Your last session\'s graphics were kept in the set they belong to.' : '') : m.message, m.ok ? 'good' : 'bad');
+        renderLmuSets(); loadSim(); listBackups();
+        if (m.ok && then) then();
         break;
       }
       case 'exportSaved':
@@ -393,6 +487,9 @@
         break;
       case 'update':
         onUpdate(m);
+        break;
+      case 'launchProgress':   // LMU in VR: waiting for the headset software to be ready before Steam starts the game
+        status(m.text, '');
         break;
       case 'simLaunched':
         status(m.ok ? 'Steam is starting ' + sim().name + '. Set up your test session, then capture.' : 'Could not start it through Steam. Start the game from Steam yourself (Dialed is already open, so that is fine).', m.ok ? 'good' : 'warn');
@@ -471,7 +568,8 @@
       setCapturing(true);
       window.TunerHost.phase = 'recording';
       window.TunerUI.setState('rec', 'Recording', m.secondsLeft + ' s left. Keep driving.');
-      status('Recording' + runNote() + ': ' + m.secondsLeft + ' s left. Keep driving.', 'bad');
+      status('Recording' + runNote() + ': ' + m.secondsLeft + ' s left. Keep driving.' + (m.hidden && vrMirror() ? ' ' + sim().name + '\'s window is ' + m.hidden +
+        ', so it is hardly updating and this capture will miss frames. Click ' + sim().name + ' or move the other window off it.' : ''), 'bad');
     }
     else if (m.phase === 'sim') { if (m.sim && sim().id !== m.sim) app.setSim(m.sim); } // the hotkey was pressed in a different game than the one selected: follow it
     else if (m.phase === 'cancelled') { chain = null; setCapturing(false); endPhase(); status('Capture cancelled.'); }
@@ -481,13 +579,19 @@
       if (window.TunerApps && window.TunerApps.take(m)) { chain = null; status('That capture went to your App Analyser test.', 'good'); return; }
       var more = false;
       try {
-        var cap = core.parseCapture(m.text, m.name);
+        // LMU in VR is measured through its window on the monitor, which it hardly updates while that window is covered or minimised: then the
+        // headset software's own log for the same seconds stands in, one figure a second (TunerHeadset.capture)
+        var mirror = vrMirror();
+        var cap = window.TunerHeadset ? window.TunerHeadset.capture(core, m.text, m.name, m.headset, { vrMirror: mirror, simName: sim().name, window: m.window }) : core.parseCapture(m.text, m.name);
         cap.vramSize = m.vramTotalBytes > 0 ? m.vramTotalBytes : NaN;
         cap.vramUsedMax = m.vramUsedBytes > 0 ? m.vramUsedBytes : NaN;
+        if (m.headset && m.headset.lines) cap.headset = m.headset;   // the headset software's own figures for the same seconds (Pimax)
         app.addParsedCapture(cap);
         more = !!chain && chain.done < chain.total;
-        if (more) status('Run ' + chain.done + ' of ' + chain.total + ' saved (' + cap.ft.length + ' frames). The next run starts in a moment: keep driving.', 'good');
-        else status((chain ? 'All ' + chain.total + ' runs saved. ' : 'Captured ' + cap.ft.length + ' frames. Capture again for a better average, or ') + 'press Analyse.' +
+        var got = cap.perSecond ? cap.sec.length + ' seconds from the ' + cap.source + ' runtime log, because ' + sim().name + '\'s window was hardly updating' + window.TunerHeadset.windowWhy(m.window) + '. Keep it in view for the next capture'
+          : cap.ft.length + ' frames' + (mirror && m.window && m.window.hiddenSeconds > 0 ? ' (note: ' + sim().name + '\'s window was ' + m.window.reason + ' for ' + m.window.hiddenSeconds + ' of ' + m.window.seconds + ' seconds, which can leave frames out)' : '');
+        if (more) status('Run ' + chain.done + ' of ' + chain.total + ' saved (' + got + '). The next run starts in a moment: keep driving.', 'good');
+        else status((chain ? 'All ' + chain.total + ' runs saved. ' : 'Captured ' + got + '. Capture again for a better average, or ') + 'press Analyse.' +
           (m.busy && m.busy.length ? ' Note: ' + m.busy.join(', ') + ' was running, which may have skewed this capture.' : ''), m.busy && m.busy.length ? 'warn' : 'good');
       } catch (err) { chain = null; status(err.message, 'bad'); }
       if (more) { chain.done++; setTimeout(function () { if (chain && !capturing) send({ type: 'startCapture', next: true }); }, 3000); }

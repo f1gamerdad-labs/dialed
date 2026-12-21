@@ -2,7 +2,7 @@
 
 Capture a few laps with PresentMon, and Dialed reads your simulator's graphics settings and tells you which ones to
 change first for a smoother frame rate. It is rules-based (no AI at run time), remembers what you changed each round,
-and can revert changes that did not help. App Analyser measures what overlays and other programs cost you. VR is supported for iRacing only, tested on a Pimax Dream Air.
+and can revert changes that did not help. App Analyser measures what overlays and other programs cost you. VR is supported for iRacing and Le Mans Ultimate, tested on a Pimax Dream Air.
 
 Supported: iRacing, Le Mans Ultimate, Automobilista 2, Assetto Corsa (the original, including Custom Shaders Patch settings), Assetto Corsa Competizione, Assetto Corsa EVO, RaceRoom, Project Motor Racing, Assetto Corsa Rally, BeamNG.drive and rFactor 2.
 
