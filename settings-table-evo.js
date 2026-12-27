@@ -17,6 +17,8 @@
    shows a clear gain yet. Ambient occlusion (median -20%), depth of field (-9.4%) and motion blur (-11.8%) turn-downs lost frame rate and
    the car counts did little (1 better in 7 each), so those five are marked weak: they come after every other suggestion. Revisit when
    more rounds arrive (community\reports\analysis-2026-12-16.md).
+   Texture quality is weak for the graphics card only (27 Dec 2026: 6 rounds, 2 better, 1 same, 3 worse, mostly one PC, so a light touch): it moves down
+   the order for frame rate, and still comes up first when graphics memory is short, which is what it really costs.
    The top Multisample AA position is labelled 8x from the menu's pattern (Off, 2x, 4x, top); cpu/gpu/vram/visual numbers are estimates. */
 (function (root) {
   var S = 'EVO';
@@ -30,14 +32,14 @@
 
   root.SETTINGS_TABLE_EVO = {
     testedAgainst: 'Assetto Corsa EVO 0.9.1 (every value confirmed in game on 23 Nov 2026)',
-    updated: '2026-12-17',
+    updated: '2026-12-27',
     exact: true,
     settings: [
       // above native resolution, so one step down is hard to see (visual 1) and it is the biggest graphics-card lever in the game
       E('d16', 'Supersampling', [0, 3, 2, 1], [0, 1, 2, 3, 4], ['Off', '125%', '150%', '175%', '200%']),
       E('f11', 'Multisample anti-aliasing', [0, 3, 2, 3], [4, 0, 1, 2], ['Off', '2x', '4x', '8x']),
       E('f12.1', 'Anisotropic filtering', [0, 1, 0, 1], [0, 1, 2, 3, 4], ['Very Low', 'Low', 'Medium', 'High', 'Ultra'], { minIndex: 1 }),
-      E('f49', 'Texture quality', [0, 1, 3, 2], [4, 0, 2, 1], LMHU, { minIndex: 1 }),
+      E('f49', 'Texture quality', [0, 1, 3, 2], [4, 0, 2, 1], LMHU, { minIndex: 1, weak: ['gpu'] }),
       E('f14.1', 'Level of detail', [2, 2, 1, 2], [0, 1, 2, 3], LMHU, { minIndex: 1 }),
       E('f25', 'Vehicle level of detail', [2, 1, 1, 2], [0, 1, 2, 3], LMHU, { minIndex: 1 }),
       E('f47.1', 'Max cars ahead', [2, 2, 1, 2], CARS, null, { min: 6, exact: false, plainLabels: false, weak: true }),

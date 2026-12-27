@@ -23,6 +23,7 @@
     // and a round whose starting numbers were far from where the round before it ended. Only sent when true.
     if (d.otherGain && d.verdict === 'same') out.otherGain = true;
     if (d.baselineShift) out.baselineShift = true;
+    if (d.oldStart) out.oldStart = true;   // 1.3.1: the "before" numbers were over a week old or from an older Dialed version. Only sent when true.
     if (hw.cpu || hw.gpu || hw.ram || hw.screens) out.hardware = { cpu: hw.cpu || null, gpu: hw.gpu || null, ram: hw.ram || null, screens: hw.screens || null, refreshHz: hw.refreshHz || null };
     // VR rounds (mode 'VR'): the headset target, and the share of frames that missed the headset's rate, which is how a VR round is judged (core.missedSlots).
     // Headset-log rounds (one figure a second) are never shared, so a shared result is always single frames.
@@ -36,7 +37,7 @@
   // ctx (optional): { simName, names: { settingKey: 'Readable name' } }, so the preview reads like a person wrote it
   function describe(p, ctx) {
     ctx = ctx || {}; var names = ctx.names || {};
-    var lines = ['Sim: ' + (ctx.simName || p.sim) + (p.mode ? ' (' + cap(p.mode) + ')' : ''), 'Result: ' + cap(p.verdict) + (p.otherGain ? ' on 1% lows, but the average or stutters improved' : '') + (p.baselineShift ? ' (starting numbers moved since the last round)' : ''),
+    var lines = ['Sim: ' + (ctx.simName || p.sim) + (p.mode ? ' (' + cap(p.mode) + ')' : ''), 'Result: ' + cap(p.verdict) + (p.otherGain ? ' on 1% lows, but the average or stutters improved' : '') + (p.baselineShift ? ' (starting numbers moved since the last round)' : '') + (p.oldStart ? ' (starting numbers were old)' : ''),
       '1% low FPS: ' + p.before.low1 + ' to ' + p.after.low1, 'Average FPS: ' + p.before.avg + ' to ' + p.after.avg, 'Stutters per minute: ' + p.before.stuttersPerMin + ' to ' + p.after.stuttersPerMin];
     if (p.limiter) lines.push('What limited your PC: ' + ({ gpu: 'graphics card', cpu: 'processor', cap: 'frame cap' }[p.limiter] || 'unknown'));
     if (p.headset) lines.push('Headset target: ' + (p.headset.hz ? (p.headset.half ? 'half of ' : '') + p.headset.hz + ' Hz' : 'not known') +

@@ -300,7 +300,7 @@
     var cb = $('commBtn');
     function shareData() {
       var kept = {}; a.verify.forEach(function (v, i) { if (prev.applied[i]) kept[prev.applied[i].key] = v.status; });
-      return { simId: state.sim.id, simName: state.sim.name, mode: prev.vr ? 'VR' : currentMode().id, appVersion: window.TunerHost && window.TunerHost.contentVersion, verdict: a.verdict, otherGain: !!a.otherGain, baselineShift: !!a.baselineShift, before: b, after: m, applied: prev.applied, kept: kept,
+      return { simId: state.sim.id, simName: state.sim.name, mode: prev.vr ? 'VR' : currentMode().id, appVersion: window.TunerHost && window.TunerHost.contentVersion, verdict: a.verdict, otherGain: !!a.otherGain, baselineShift: !!a.baselineShift, oldStart: !!a.oldStart, before: b, after: m, applied: prev.applied, kept: kept,
         limiter: prev.limiter || null, runs: prev.runs || null, roundKey: prev.at, hardware: window.TunerPc && window.TunerPc.hardware ? window.TunerPc.hardware() : null };
     }
     if (cb) cb.addEventListener('click', function () { window.TunerCommunity.open(shareData()); });
@@ -313,6 +313,19 @@
       var gain = Math.round(m.low1) - Math.round(b.low1);
       window.TunerCelebrate.round(prev.at, a.verdict, { line: (bySec ? 'Slowest seconds: ' : '1% low FPS: ') + Math.round(b.low1) + ' &rarr; ' + Math.round(m.low1) + ' (' + (gain > 0 ? '+' : '') + gain + ')' });
     }
+  }
+
+  // What is kept about a measured round. inPlace: the changes that really went in; shaky: the starting numbers were not comparable.
+  function resultOf(a, m) {
+    return { verdict: a.verdict, otherGain: a.otherGain, low1: m.low1, avgFps: m.avgFps, shaky: !!(a.baselineShift || a.oldStart) || undefined,
+      inPlace: a.verify.filter(function (v) { return v.status === 'applied'; }).map(function (v) { return v.key; }) };
+  }
+  // How old a round's "before" numbers are, from the capture names where they carry a time (otherwise from when the round was applied),
+  // and whether another Dialed version measured them. Rounds have carried the version since 1.3.1, so one without it is older.
+  function startOf(prev, names) {
+    var R = window.TunerReliability, app = window.TunerHost && window.TunerHost.contentVersion;
+    function newest(list, fallback) { var t = R && R.capturedAt ? list.map(R.capturedAt).filter(isFinite) : []; return t.length ? Math.max.apply(null, t) : fallback; }
+    return { days: (newest(names, Date.now()) - newest(prev.baseline.captureNames || [], new Date(prev.at).getTime())) / 864e5, otherVersion: !!app && prev.app !== app };
   }
 
   // ---------- main analysis ----------
@@ -343,13 +356,13 @@
     // Where the round before this one ended, so a starting point that moved between sessions can be flagged.
     var earlier = null;
     if (prev) historyFor(sim.id, section).forEach(function (h) { if (h.at !== prev.at && h.result && h.result.avgFps > 0 && h.at < prev.at) earlier = { avgFps: h.result.avgFps, low1: h.result.low1 }; });
-    var a = prev && !staleRound ? core.assessRound(prev, m, d, state.ini, tableOf(sim), names, earlier) : null;
+    var a = prev && !staleRound ? core.assessRound(prev, m, d, state.ini, tableOf(sim), names, earlier, startOf(prev, names)) : null;
     // The round being reported on counts as evidence straight away (it is only saved as finished when the next round is applied),
     // so a change that just showed no effect is not pushed again, and one that helped is trusted more.
     var ctxHistory = historyFor(sim.id, section);
     if (prev && a && a.verdict) {
       var key = prev.at;
-      ctxHistory = ctxHistory.map(function (h) { return h.at === key ? Object.assign({}, h, { result: { verdict: a.verdict, otherGain: a.otherGain, low1: m.low1, avgFps: m.avgFps } }) : h; });
+      ctxHistory = ctxHistory.map(function (h) { return h.at === key ? Object.assign({}, h, { result: resultOf(a, m) }) : h; });
     }
     var r = core.recommend(m, d, state.ini, tableOf(sim), section, { history: ctxHistory, prefs: prefs });
     state.result = { m: m, d: d, r: r, goal: goal, names: names, section: section, sim: sim.id };
@@ -531,7 +544,7 @@
       var hist = Store.load(), pi = pendingIndex(hist, sim.id, res.section);
       if (pi >= 0) {
         if (a && !a.sameCaptures) { // close the previous round with what we measured
-          hist[pi].result = { verdict: a.verdict, otherGain: a.otherGain, low1: res.m.low1, avgFps: res.m.avgFps, at: new Date().toISOString() };
+          hist[pi].result = Object.assign(resultOf(a, res.m), { at: new Date().toISOString() });
         } else if (a && a.sameCaptures) { // re-analysis before any new capture: replace, don't stack
           hist.splice(pi, 1);
         }
@@ -539,7 +552,7 @@
       var chosen = {};
       sel.forEach(function (c) { chosen[c.key] = true; });
       var round = {
-        id: hist.filter(function (h) { return (h.sim || 'iracing') === sim.id; }).length + 1, at: new Date().toISOString(), sim: sim.id, goal: res.goal, section: res.section, vr: isVrActive() || undefined, iniName: state.iniName,
+        id: hist.filter(function (h) { return (h.sim || 'iracing') === sim.id; }).length + 1, at: new Date().toISOString(), app: (window.TunerHost && window.TunerHost.contentVersion) || undefined, sim: sim.id, goal: res.goal, section: res.section, vr: isVrActive() || undefined, iniName: state.iniName,
         baseline: core.snapshot(res.m, res.names),
         applied: sel.map(function (c) { return { key: c.key, name: c.name, section: c.section, from: c.from, to: c.to, fromLabel: c.fromLabel, toLabel: c.toLabel, visual: c.visual, dir: c.dir, confidence: c.confidence }; }),
         limiter: res.d.limiter, runs: state.caps.length,
@@ -604,8 +617,8 @@
         return '<tr><td class="n">' + roundNo(hist, r) + '</td><td>' + esc(s.short) + '</td><td>' + esc(new Date(r.at).toLocaleDateString()) + '</td><td>' + esc(core.GOALS[r.goal].label) +
           (replay ? ' <span class="tag">Replay</span>' : '') + '</td><td>' +
           r.applied.map(function (c) { return esc(c.name) + ' <span class="tag">' + esc(c.fromLabel) + ' &rarr; ' + esc(c.toLabel) + '</span>'; }).join('') + '</td><td class="n">' +
-          Math.round(r.baseline.low1) + (res ? ' &rarr; ' + Math.round(res.low1) : '') + '</td><td>' +
-          (res ? '<span class="' + VERDICT[res.verdict][1] + '">' + VERDICT[res.verdict][0] + '</span>' : '<span class="hint">Waiting for your next capture</span>') + '</td></tr>';
+          Math.round(r.baseline.low1) + (res && res.verdict ? ' &rarr; ' + Math.round(res.low1) : '') + '</td><td>' +
+          (res && !res.verdict ? '<span class="hint">No comparison</span>' : res ? '<span class="' + VERDICT[res.verdict][1] + '">' + VERDICT[res.verdict][0] + '</span>' : '<span class="hint">Waiting for your next capture</span>') + '</td></tr>';
       }).join('') : '';
     if (window.TunerUI) window.TunerUI.update();
   }

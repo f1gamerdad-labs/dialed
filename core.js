@@ -378,15 +378,41 @@
     });
   }
 
+  // Steps that lost frame rate and were then put back, however many changes the round had and however long ago: the same step is not offered again.
+  // (Two AC EVO rounds shared in Dec 2026: the same three cuts lost frame rate twice, because an undo was only remembered for three rounds.)
+  // A step counts as put back when a later round reverted it, or when it is known to have gone in (result.inPlace, since 1.3.1) and the setting is
+  // back at its old value, which is the only time the step could come up again. Rounds whose starting numbers were not comparable (result.shaky) do not count.
+  function stepId(key, from, to) { return key + '|' + parseFloat(from) + '|' + parseFloat(to); }
+  function lostSteps(hist) {
+    var lost = {};
+    hist.forEach(function (r) {
+      var res = r.result || {}, onlyPutBacks = r.applied.every(function (c) { return c.dir === 'revert'; });
+      r.applied.forEach(function (c) {
+        if (c.dir === 'revert') {
+          var id = stepId(c.key, c.to, c.from);
+          if (!lost[id]) return;
+          if (onlyPutBacks && res.verdict === 'worse' && !res.shaky) delete lost[id];   // undoing it made things worse still, so the step was not to blame
+          else lost[id].back = true;
+          return;
+        }
+        if (!res.verdict || res.shaky || (res.inPlace && res.inPlace.indexOf(c.key) < 0)) return;
+        var step = stepId(c.key, c.from, c.to);
+        if (res.verdict === 'worse') lost[step] = { name: c.name, fromLabel: c.fromLabel, toLabel: c.toLabel, back: !!res.inPlace };
+        else if (res.verdict === 'better') delete lost[step];
+      });
+    });
+    return lost;
+  }
+
   // What earlier rounds tell us: what was reverted, what was skipped, and what demonstrably helped.
   function readHistory(hist) {
-    var mem = { reverted: {}, skips: {}, ev: {} };
+    var mem = { reverted: {}, skips: {}, ev: {}, lost: lostSteps(hist) };
     hist.forEach(function (r, idx) {
       var recent = idx >= hist.length - 3;
       var changesMade = r.applied.filter(function (c) { return c.dir !== 'revert'; }).length;
       r.applied.forEach(function (c) {
         if (c.dir === 'revert') { if (recent) mem.reverted[c.key] = c.name; return; }
-        if (!r.result || changesMade > 2) return; // an outcome can only be credited when few changes were made together
+        if (!r.result || !r.result.verdict || changesMade > 2) return; // no verdict, no evidence; and an outcome can only be credited when few changes were made together
         var e = mem.ev[c.key] = mem.ev[c.key] || { helped: 0, noEffect: 0, hurt: 0 };
         if (r.result.verdict === 'same' && r.result.otherGain) return;   // the average or stutters improved, so it is not "no effect"
         if (r.result.verdict === 'better') e.helped++; else if (r.result.verdict === 'same') e.noEffect++; else e.hurt++;
@@ -406,7 +432,7 @@
   var LOW_FPS = 35;
   function stuckLow(hist, m, d) {
     if (!(m.avgFps > 0 && m.avgFps < LOW_FPS && d.deficit > 0.2)) return false;
-    var done = hist.filter(function (r) { return r.result && r.baseline && r.baseline.avgFps > 0 && r.result.avgFps > 0; }).slice(-2);
+    var done = hist.filter(function (r) { return r.result && r.result.verdict && r.baseline && r.baseline.avgFps > 0 && r.result.avgFps > 0; }).slice(-2);
     return done.length === 2 && done.every(function (r) { return r.result.avgFps / r.baseline.avgFps - 1 < 0.05; });
   }
 
@@ -469,6 +495,7 @@
         relief: relief, tier: tier, confidence: conf, confWhy: confWhy, proven: dir === 'down' && !!provenFor(s, part),
         score: dir === 'up' ? s.visual / (s.cpu + s.gpu + 0.5) * histWeight(mem, s.key) : part ? benefit(s, part) : 0 });
     }
+    var lostHeld = {};   // steps left out because they lost frame rate before, for the note further down
     function candidates(dir) {
       return table.settings.map(function (s) {
         var o = optOf(s);
@@ -485,6 +512,8 @@
         if (dir < 0 && s.min !== undefined && !s.inverted && s.levels[j] < s.min) return null;
         if (dir < 0 && s.minIndex !== undefined && j < s.minIndex) return null;
         if (dir > 0 && s.noRaise) return null;
+        var id = stepId(s.key, o[s.key], s.levels[j]), lost = mem.lost[id];
+        if (lost && lost.back) { lostHeld[id] = lost; return null; }
         return { s: s, to: j };
       }).filter(Boolean);
     }
@@ -583,9 +612,13 @@
     });
     if (held.length)
       notes.push('Leaving alone because you reverted them recently: ' + held.map(function (k) { return mem.reverted[k]; }).join(', ') + '.');
+    var lostList = Object.keys(lostHeld).map(function (id) { var l = lostHeld[id]; return l.name + ' (' + l.fromLabel + ' to ' + l.toLabel + ')'; });
+    if (lostList.length)
+      notes.push('Not suggesting again: ' + lostList.join(', ') + '. Your frame rate dropped in a round with ' + (lostList.length > 1 ? 'these changes, and they have' : 'this change, and it has') +
+        ' since been put back. To let Dialed try again, press Clear history on the History page.');
     if (!changes.length && !(d.deficit > 0 && d.limiter === 'unknown'))
       notes.push('Nothing in your graphics settings is left that Dialed can safely change this round' +
-        (held.length ? ' (the ones you put back are left alone)' : '') + '. ' +
+        (held.length || lostList.length ? ' (the ones you put back are left alone)' : '') + '. ' +
         (d.deficit > 0
           ? 'Your ' + lowsName(m) + ' (' + Math.round(m.low1) + ' FPS) are still under what this goal needs' + (d.limiter === 'cpu' ? ', and the processor is the limit. ' : '. ') +
             'What usually helps from here: close background programs (browsers, overlays, dashboards), race with fewer cars on the grid, cap your frame rate a little below what you hold, and check the PC check page for memory speed and power plan.'
@@ -619,7 +652,9 @@
   // Compare new captures with the baseline of the last applied round and
   // check the .ini to see what actually got changed.
   // earlier (optional): { avgFps, low1 } where the round before this one ended, to spot a starting point that moved between sessions.
-  function assessRound(prev, m, d, ini, table, names, earlier) {
+  // start (optional): { days, otherVersion }, how old the round's "before" numbers are and whether another Dialed version measured them.
+  var OLD_START_DAYS = 7;
+  function assessRound(prev, m, d, ini, table, names, earlier, start) {
     var b = prev.baseline;
     var sameCaptures = names.slice().sort().join('|') === b.captureNames.join('|');
     var out = { sameCaptures: sameCaptures, verdict: null, delta: null, verify: [], reverts: [], notes: [] };
@@ -631,6 +666,15 @@
     });
     if (sameCaptures) {
       out.notes.push('These are the same captures you analysed before the changes, so there is nothing to compare yet. Apply the changes, then capture again.');
+      return out;
+    }
+
+    // Nothing from the round is in the settings: the numbers may differ, but not because of these changes, so there is no verdict and nothing to blame.
+    // A setting that cannot be read (its file is not loaded) is unknown rather than missing, so that round is still judged.
+    if (out.verify.length && out.verify.every(function (v) { return v.status !== 'applied' && isFinite(v.actual); })) {
+      out.noneInPlace = true;
+      out.notes.push('None of that round\'s changes are in your settings now, so there is nothing to compare and no verdict for that round. These captures are the new starting point. ' +
+        'This can happen when a preset was picked, or the settings were changed in the sim, after the round was applied.');
       return out;
     }
 
@@ -668,6 +712,14 @@
       out.notes.push('Your starting numbers for this round (' + Math.round(b.avgFps) + ' FPS average) are far from where the last round ended (' +
         Math.round(earlier.avgFps) + ' FPS), although no settings changed in between. Something else differs between the sessions (track, weather, number of cars, ' +
         'or a first run while the sim was still loading), so treat this result with care. Capture again in the same session and conditions for a fair comparison.');
+    }
+    // Old "before" numbers: the sim, a driver or the track may have changed since, so a big jump may not come from the settings.
+    var oldDays = start && start.days > OLD_START_DAYS, oldApp = !!(start && start.otherVersion);
+    if (oldDays || oldApp) {
+      out.oldStart = true;
+      out.notes.push('Your starting numbers for this round ' + (oldDays ? 'are ' + Math.round(start.days) + ' days old' : '') + (oldDays && oldApp ? ' and ' : '') +
+        (oldApp ? 'were measured with an older version of Dialed' : '') + '. Something other than these settings may have changed since then, so treat this result with care. ' +
+        'These captures are your fresh starting point: capture soon after your next round for a fair comparison.');
     }
     out.otherGain = out.verdict === 'same' && (avgUp || fewerStutters);
     if (out.otherGain) out.notes.push('Your ' + lows + ' are about the same, but ' + (avgUp ? 'your average rose from ' + Math.round(b.avgFps) + ' to ' + Math.round(m.avgFps) + ' FPS' : 'you have far fewer stutters') +

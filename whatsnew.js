@@ -4,18 +4,16 @@
   'use strict';
   var KEY = 'dialed.whatsNewSeen';
   // The release these notes describe. Change it (and ITEMS) only when there is something new to tell people; small fixes in between do not reopen the window.
-  var RELEASE = '1.3.0';
+  var RELEASE = '1.3.1';
   var TITLE = 'What\'s new in Dialed';
-  // The big banner at the top: set to null for a release with nothing to headline. `sim` picks the logo (read from the player's own Steam folder, so it is skipped if missing).
-  var HERO = { sim: 'lmu', title: 'New: Le Mans Ultimate in VR', sub: 'The most requested feature since Dialed launched. Choose LMU and VR headset on the start screen, and Dialed tunes LMU for your headset while your monitor graphics stay as they are.' };
+  // The big banner at the top: set to null for a release with nothing to headline. `sim` picks the logo (read from the player's own Steam folder, so it is skipped if missing); leave it out for no logo.
+  var HERO = { title: 'Dialed now remembers what didn\'t work', sub: 'If a round made things worse and you put the changes back, Dialed won\'t suggest those same steps again. Want it to try them again? Press Clear history on the History page.' };
   var ITEMS = [
-    ['Le Mans Ultimate in VR', 'Choose LMU and VR headset on the start screen. Dialed keeps your monitor and VR graphics apart and swaps them for you, so tuning one never changes the other. Keep LMU\'s window visible on your monitor while you capture. Tested on a Pimax Dream Air only, so please use Share my result after each round.'],
-    ['Start LMU in VR', 'Starts LMU with Steam\'s OpenXR option. With a Pimax headset it waits for Pimax Home first, because Pimax closes a game that starts while Home is still loading.'],
-    ['Better order for processor-limited PCs (iRacing)', 'Your shared results now cover 321 rounds. Object detail, night shadow maps and sky update rate come first when the processor is the limit. Static shadow resolution no longer does, because its gains did not hold up.'],
-    ['Right frame rate on multi-screen setups', 'On some PCs the sim draws to a second window or screen at the same time, and mixing the two made the frame rate read far too low. Dialed now measures only the one you race on.'],
-    ['Fairer results', 'A round only counts as better or worse when your 1% low moves by at least one whole frame per second. Dialed also tells you when your starting numbers have moved since the last round.'],
-    ['Stuck at a low frame rate?', 'If you are still under 35 FPS after two rounds of small gains, Dialed says what will make a real difference instead of suggesting more single settings.'],
-    ['Captures that explain themselves', 'If a capture records nothing, Dialed now says why. It also clears a leftover capture that used to block new ones until you restarted your PC.']
+    ['No more misleading verdicts', 'If none of a round\'s changes are in your settings when you capture again, Dialed says there is nothing to compare, instead of calling it better or worse.'],
+    ['A heads-up about old numbers', 'Dialed tells you when your starting numbers are over a week old or came from an older version. If you have a round waiting now, you may see this once.'],
+    ['Better order for Assetto Corsa EVO', 'Texture quality now comes after settings that help more, unless your graphics memory is nearly full.'],
+    ['Fixed: a loading problem after some VR rounds', 'Dialed could stop loading properly after a VR round measured once from the headset log and once from the sim\'s own frames.'],
+    ['Thank you for sharing your results', 'The main fixes in this update came from rounds you shared. Please keep pressing Share my result.']
   ];
 
   // pure: should the window open?
