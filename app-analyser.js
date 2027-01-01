@@ -277,7 +277,7 @@
     if (r.confirmed) html += '<p class="hint">Confirmed: your two closed rounds matched. This result is for this sim, track and car.</p>';
     else if (cost) html += '<p class="aa-msg is-bad"><b>Not yet confirmed.</b> Something else on your PC could have changed between the two rounds. Two more captures with it closed rule that out.</p>';
     else html += '<p class="hint">This result is for this sim, track and car.</p>';
-    return html + warn + '<p class="aa-actions">' + (cost && !r.confirmed ? '<button class="btn" data-aa="confirm">Confirm this result</button> <button class="ghost" data-aa="stop">Test something else</button>' : done) +
+    return html + warn + '<p class="aa-actions">' + (cost && !r.confirmed ? '<button class="btn" data-aa="confirm">Confirm this result</button> <button class="ghost" data-aa="stop">Test something else</button>' : done + shareButton(r)) +
       ' <span class="hint">This result is kept on the start screen.</span></p>';
   }
 
@@ -304,6 +304,17 @@
     }).join('');
     return '<div class="card"><p class="eyebrow">What each program was using</p><p class="hint" style="margin:0 0 10px">Averages over your captures. Using memory or processor is not the same as costing frame rate: only a cost test shows that.</p>' +
       '<div class="scroll"><table><tr><th>Program</th><th class="n">Processor</th><th class="n">Memory</th><th class="n">Graphics card</th><th class="n">Graphics memory</th><th class="n">FPS cost</th></tr>' + body + '</table></div></div>';
+  }
+  // Optional and anonymous, beside "Test something else" because that button forgets the test. An unconfirmed cost is not offered: the third round has to agree first.
+  function shareButton(r) {
+    var C = window.TunerCommunity;
+    return C && C.enabled() && C.appsShareable(r) ? ' <button class="ghost" data-aa="share">Share my app test (optional)</button>' : '';
+  }
+  function shareTest() {
+    var r = A.compare(test), all = test.closed.concat(test.open, test.again || []), pc = window.TunerPc;
+    window.TunerCommunity.openApps({ simId: test.sim, simName: (simOf(test.sim) || {}).name, appVersion: window.TunerHost && window.TunerHost.contentVersion, result: r, target: test.target,
+      usage: A.usageTable(all), known: window.TUNER_APP_LIST.map(function (d) { return d.name; }), seconds: all[0].seconds, runs: all.length, key: 'apps:' + test.id + (r.confirmed ? ':confirmed' : ''),
+      hardware: pc && pc.hardware ? pc.hardware() : null });
   }
   function tipsCard(r) {
     var tips = [];
@@ -353,6 +364,7 @@
     var act = b.getAttribute('data-aa');
     if (act === 'start') start();
     else if (act === 'stop') stop();
+    else if (act === 'share') shareTest();
     else if (act === 'confirm') { test.confirming = true; test.again = []; note = null; save(); watch(); render(); top(); }
     else if (act === 'clear') { if (window.confirm('Clear your earlier App Analyser results?')) { past = []; write(PAST, null); render(); } }
     else if (act === 'add') {

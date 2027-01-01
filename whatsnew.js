@@ -4,16 +4,16 @@
   'use strict';
   var KEY = 'dialed.whatsNewSeen';
   // The release these notes describe. Change it (and ITEMS) only when there is something new to tell people; small fixes in between do not reopen the window.
-  var RELEASE = '1.3.1';
+  var RELEASE = '1.3.2';
   var TITLE = 'What\'s new in Dialed';
   // The big banner at the top: set to null for a release with nothing to headline. `sim` picks the logo (read from the player's own Steam folder, so it is skipped if missing); leave it out for no logo.
-  var HERO = { title: 'Dialed now remembers what didn\'t work', sub: 'If a round made things worse and you put the changes back, Dialed won\'t suggest those same steps again. Want it to try them again? Press Clear history on the History page.' };
+  var HERO = { title: 'Share what your apps cost you', sub: 'Finished an App Analyser test? You can now share the result anonymously and help show what overlays and other sim racing apps really cost. I\'d love to make a video from what everyone finds.' };
   var ITEMS = [
-    ['No more misleading verdicts', 'If none of a round\'s changes are in your settings when you capture again, Dialed says there is nothing to compare, instead of calling it better or worse.'],
-    ['A heads-up about old numbers', 'Dialed tells you when your starting numbers are over a week old or came from an older version. If you have a round waiting now, you may see this once.'],
-    ['Better order for Assetto Corsa EVO', 'Texture quality now comes after settings that help more, unless your graphics memory is nearly full.'],
-    ['Fixed: a loading problem after some VR rounds', 'Dialed could stop loading properly after a VR round measured once from the headset log and once from the sim\'s own frames.'],
-    ['Thank you for sharing your results', 'The main fixes in this update came from rounds you shared. Please keep pressing Share my result.']
+    ['How to share a test', 'Run a cost test in App Analyser, then press Share my app test next to the answer. You see everything that would be sent first, and nothing goes until you press Send.'],
+    ['Test one app at a time if you can', 'A group test shows what your apps cost together, but not which one is to blame. Single app tests help everyone the most.'],
+    ['What is never sent', 'Your name, email and file paths are never sent, and neither is the name of a program you added yourself. Apps you did not test are left out too.'],
+    ['Confirmed costs only', 'If your test finds a cost, do the two extra captures to confirm it and the Share button appears. If there was no cost, you can share it straight away.'],
+    ['Automatic sharing has not changed', 'If you turned on automatic sharing, it still only covers graphics results. App tests are only sent when you press Send.']
   ];
 
   // pure: should the window open?

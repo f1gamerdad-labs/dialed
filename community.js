@@ -47,9 +47,50 @@
     else lines.push('Your PC: not included (run the PC check first to include it)');
     return lines;
   }
+  // ---- App Analyser tests (a separate kind of result; the "kind" field comes first so the two never mix) ----
+  // Only a finished, trustworthy test can be shared: no measurable cost, or a cost the third round confirmed.
+  function appsShareable(r) { return !!r && (r.verdict === 'none' || (r.verdict === 'cost' && !!r.confirmed)); }
+  // d: { simId, appVersion, result (from compare), target: [names], usage (from usageTable), known: [names Dialed ships with], seconds, runs, hardware }
+  // A program the player typed in themselves is never named: it could be private, or say something about them. Programs that were
+  // running but not tested are left out altogether.
+  function buildAppsPayload(d) {
+    var r = d.result, hw = d.hardware || {}, by = {};
+    function n(v, digits) { return typeof v === 'number' && isFinite(v) ? Math.round(v * Math.pow(10, digits || 0)) / Math.pow(10, digits || 0) : null; }
+    r.metrics.forEach(function (m) { by[m.key] = m; });
+    function side(k) {
+      return { avg: n(by.avg[k], 1), low1: n(by.low1[k], 1), stuttersPerMin: n(by.spm[k], 1), latencyMs: n(by.latency[k], 1), pcCpu: n(by.pcCpu[k]), gpuBusy: n(by.gpuLoad[k] * 100) };
+    }
+    var worse = r.metrics.filter(function (m) { return m.state === 'worse'; }).map(function (m) { return m.key; });
+    var tested = (d.target || []).slice(0, 30).map(function (name) {
+      var u = (d.usage || []).filter(function (x) { return x.name === name; })[0] || {}, known = (d.known || []).indexOf(name) >= 0;
+      return { app: known ? name : 'Added by player', section: u.section || null, cpu: n(u.cpu, 1), memoryMB: n(u.memoryMB), gpu: n(u.gpu, 1), vramMB: n(u.vramMB) };
+    });
+    var out = { kind: 'apps', v: 1, app: d.appVersion || null, sim: d.simId, verdict: r.verdict, confirmed: !!r.confirmed, limiter: r.limiter || null, runs: d.runs || null, seconds: d.seconds || null,
+      closed: side('closed'), open: side('open'), worse: worse, tested: tested };
+    if (r.warnings && r.warnings.length) out.otherChanges = r.warnings.length;   // how many other things changed during the test, never what
+    if (hw.cpu || hw.gpu || hw.ram || hw.screens) out.hardware = { cpu: hw.cpu || null, gpu: hw.gpu || null, ram: hw.ram || null, screens: hw.screens || null, refreshHz: hw.refreshHz || null };
+    return out;
+  }
+  function describeApps(p, ctx) {
+    function v(x, unit) { return x === null ? 'not measured' : x + (unit || ''); }
+    function row(name, k, unit) { return name + ': ' + v(p.closed[k], unit) + ' closed, ' + v(p.open[k], unit) + ' open'; }
+    var lines = ['Sim: ' + ((ctx && ctx.simName) || p.sim), 'Result: ' + (p.verdict === 'cost' ? 'It has a cost (confirmed)' : 'No cost we can measure' + (p.confirmed ? ' (confirmed)' : '')),
+      row('Average FPS', 'avg'), row('1% low FPS', 'low1'), row('Stutters per minute', 'stuttersPerMin'), row('Delay to screen', 'latencyMs', ' ms'), row('Processor busy, whole PC', 'pcCpu', '%'), row('Graphics card busy', 'gpuBusy', '%')];
+    var NAMES = { avg: 'average FPS', low1: '1% low FPS', spm: 'stutters', latency: 'delay to screen', pcCpu: 'processor', gpuLoad: 'graphics card' };
+    lines.push('Clearly worse with it open: ' + (p.worse.map(function (k) { return NAMES[k] || k; }).join(', ') || 'nothing'));
+    p.tested.forEach(function (t) {
+      lines.push('Tested ' + (t.app === 'Added by player' ? 'a program you added (its name is not sent)' : t.app) + (t.section ? ', ' + t.section.toLowerCase() : '') + ': processor ' + v(t.cpu, '%') + ', memory ' + v(t.memoryMB, ' MB') + ', graphics card ' + v(t.gpu, '%') + ', graphics memory ' + v(t.vramMB, ' MB'));
+    });
+    if (p.limiter) lines.push('What limited your PC: ' + ({ gpu: 'graphics card', cpu: 'processor', cap: 'frame cap' }[p.limiter] || 'unknown'));
+    lines.push('Captures: ' + v(p.runs) + ' of ' + v(p.seconds, ' seconds'));
+    if (p.otherChanges) lines.push('Other things that changed during the test: ' + p.otherChanges + ' (only the number is sent)');
+    if (p.hardware) lines.push('Your PC: ' + [p.hardware.cpu, p.hardware.gpu, p.hardware.ram, p.hardware.screens ? p.hardware.screens + ' screen(s)' : null, p.hardware.refreshHz ? p.hardware.refreshHz + ' Hz' : null].filter(Boolean).join(', '));
+    else lines.push('Your PC: not included (run the PC check first to include it)');
+    return lines;
+  }
   // only a Google Forms response address is ever posted to
   function validUrl(u) { return /^https:\/\/docs\.google\.com\/forms\/d\/e\/[A-Za-z0-9_-]+\/formResponse$/.test(String(u || '')); }
-  var api = { buildPayload: buildPayload, describe: describe, validUrl: validUrl };
+  var api = { buildPayload: buildPayload, describe: describe, validUrl: validUrl, appsShareable: appsShareable, buildAppsPayload: buildAppsPayload, describeApps: describeApps };
   // (automatic sending lives below with the window code, because it needs the page)
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
   if (typeof document === 'undefined') return;
@@ -78,10 +119,27 @@
     if (tog) tog.textContent = autoOn() ? 'Stop sharing results automatically' : 'Share results automatically (anonymous)';
     if ($('commAuto')) $('commAuto').checked = autoOn();
   }
+  // what differs between the two windows; the graphics wording is read from the page, so it is written in one place only
+  var words = null;
+  function dress(apps) {
+    var title = $('commTitle'), intro = $('commIntro'), row = $('commAutoRow');
+    if (!words) words = { title: title.textContent, intro: intro.innerHTML };
+    title.textContent = apps ? 'Share my app test' : words.title;
+    intro.innerHTML = apps ? 'This is exactly what would be sent. It is anonymous: no name, no file paths, no email. Only the programs you tested are listed, and a program you added yourself is never named. <b>The more tests people share, the better we can all see what sim racing apps really cost.</b>' : words.intro;
+    row.hidden = apps; row.style.display = apps ? 'none' : 'block';   // app tests are only ever sent by pressing Send
+  }
+  function openApps(d) {
+    if (!appsShareable(d.result)) return;
+    dress(true); pending = buildAppsPayload(d); show(describeApps(pending, { simName: d.simName }), d.key);
+  }
   function open(d) {
-    pending = buildPayload(d); pendingKey = d.roundKey || null;
+    dress(false); pending = buildPayload(d);
     var names = {}; (d.applied || []).forEach(function (c) { if (c.key && c.name) names[c.key] = c.name; });
-    $('commList').innerHTML = describe(pending, { simName: d.simName, names: names }).map(function (l) { return '<li>' + esc(l) + '</li>'; }).join('');
+    show(describe(pending, { simName: d.simName, names: names }), d.roundKey);
+  }
+  function show(lines, key) {
+    pendingKey = key || null;
+    $('commList').innerHTML = lines.map(function (l) { return '<li>' + esc(l) + '</li>'; }).join('');
     var already = pendingKey && sentKeys().indexOf(pendingKey) >= 0;
     $('commStatus').textContent = already ? 'You have already shared this result. Thank you!' : ''; $('commSend').disabled = !!already; $('community').hidden = false;
   }
@@ -108,5 +166,5 @@
   tog = document.querySelector('[data-autoshare]');
   if (tog && enabled()) { tog.hidden = false; tog.addEventListener('click', function () { setAuto(!autoOn()); }); }
   syncAuto();
-  root.TunerCommunity = { enabled: enabled, open: open, posted: posted, autoOn: autoOn, auto: auto, setAuto: setAuto };
+  root.TunerCommunity = { enabled: enabled, open: open, openApps: openApps, appsShareable: appsShareable, posted: posted, autoOn: autoOn, auto: auto, setAuto: setAuto };
 })(typeof self !== 'undefined' ? self : this);

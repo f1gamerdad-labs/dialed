@@ -29,4 +29,4 @@ See `THIRD_PARTY_NOTICES.md` for included components.
 - **PC check:** memory speed against its rating (XMP/EXPO), power plan, screen refresh rates, screens on the built-in graphics, graphics card link and Resizable BAR (NVIDIA), driver age, Windows gaming settings and storage. Rules only, nothing is changed.
 - **Frame times:** each capture drawn over time with the stutters marked and explained.
 - **Your setup:** screen sync, streaming, and settings Dialed must never change or never turn up.
-- **Saved profiles**, **three runs in a row**, a **share image** for a before/after result, **badges**, and an optional **Share my result** (anonymous, shown to you before sending, off until a form is configured in config.js).
+- **Saved profiles**, **three runs in a row**, a **share image** for a before/after result, **badges**, and an optional **Share my result** or **Share my app test** (anonymous, shown to you before sending, off until a form is configured in config.js).
